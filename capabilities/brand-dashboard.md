@@ -2,14 +2,17 @@
 
 ```mermaid
 flowchart TD
-  P[DataProvider] --> D[DashboardData]
-  F[fixtureProvider] --> P
-  D --> R[Resumen]
-  D --> A[Alertas]
-  D --> H[Historial]
-  T[tokens.css] --> R
-  T --> A
-  T --> H
+  F[fixtureProvider] --> P[DataProvider]
+  PER[filtro de período] --> P
+  P --> D[DashboardData]
+  D --> PR[Prioridad de la semana]
+  D --> R[Resumen, Alertas, Historial]
+  D --> M[Módulos activos y no disponibles]
+  D --> AG[Agentes y su evidencia]
+  D --> B[Bandeja de aprobaciones]
+  B --> Q[decisiones en memoria]
+  Q --> PR
+  T[tokens.css] --> PR
 ```
 
 ## Purpose
@@ -76,3 +79,75 @@ Evals: S003-C8
 #### Scenario: Capturas completas
 - WHEN se listan los archivos de `docs/screens/`
 - THEN existen las 6 capturas con el ancho correcto
+
+### Requirement: El panel v2 compila, tipa y pasa sus tests
+`web/` SHALL terminar `npm run build`, `npm run typecheck` y `npm test` con código 0.
+Evals: S008-C1
+
+#### Scenario: Suite del panel limpia
+- WHEN se corren build, typecheck y tests en `web/`
+- THEN los tres terminan con código 0
+
+### Requirement: El menú lista los 8 módulos y los no activos muestran la pantalla no disponible
+La barra lateral SHALL enlazar los 8 módulos a `#/modulos/<id>`, SHALL marcar "Próximamente" los 6 con estado `proximamente`, y la ruta de cada uno SHALL mostrar la pantalla de módulo no disponible sin números.
+Evals: S008-C2
+
+#### Scenario: Módulo no activo
+- WHEN se abre `#/modulos/social-growth`
+- THEN se ve "todavía no está disponible" con qué va a hacer, qué necesita y quién trabaja ahí AND no aparece ningún importe, tarjeta de métrica ni tabla
+
+#### Scenario: Módulo activo
+- WHEN se abre `#/modulos/paid-growth`
+- THEN se ven sus métricas con tendencia y la tabla de campañas
+
+### Requirement: Cada uno de los 7 agentes tiene su vista
+`#/agentes` SHALL listar los 7 agentes y `#/agentes/<id>` SHALL mostrar qué hizo, con qué datos y qué recomienda; el Creativo SHALL figurar como "Después del curso" y no mostrar números.
+Evals: S008-C3
+
+#### Scenario: Creativo
+- WHEN se abre `#/agentes/creativo`
+- THEN se ve "Después del curso" AND ninguna evidencia
+
+### Requirement: Toda recomendación lleva su evidencia
+Cada recomendación, acción de la bandeja, prioridad e informe del fixture SHALL traer al menos un dato con etiqueta, valor, fuente y ventana, y la pantalla SHALL mostrar un bloque de evidencia por recomendación.
+Evals: S008-C4
+
+#### Scenario: Recomendación del Analista de Ads
+- WHEN se abre `#/agentes/analista-ads`
+- THEN cada recomendación muestra sus datos con fuente y ventana
+
+### Requirement: La bandeja solo cambia estados locales y se refleja en la Prioridad
+Aprobar o rechazar una acción propuesta SHALL cambiar su estado solo en memoria, SHALL verse en la cola de la Prioridad de la semana, y `web/src` SHALL no hacer llamadas de red.
+Evals: S008-C5
+
+#### Scenario: Aprobar una propuesta
+- WHEN se aprueba "Mover presupuesto de las campañas que no venden a las que sí"
+- THEN la cola de la Prioridad la muestra "Aprobado" AND no hubo ninguna llamada de red
+
+#### Scenario: Acción que ya se está midiendo
+- WHEN se intenta rechazar una acción en estado "midiendo"
+- THEN su estado no cambia
+
+### Requirement: El filtro de período cambia los datos mostrados
+"Esta semana", "Este mes" y "Elegir período" SHALL pedir al proveedor el rango correspondiente, y las pantallas con números SHALL mostrar los del rango pedido.
+Evals: S008-C6
+
+#### Scenario: De semana a mes
+- WHEN se pasa de "Esta semana" a "Este mes"
+- THEN cambian las ventas cobradas, las campañas y el embudo
+
+### Requirement: El panel v2 sigue usando solo los tokens del design system
+Ningún archivo de `web/src` SHALL usar un color hexadecimal que no sea un token de `docs/design-system.md`.
+Evals: S008-C7
+
+#### Scenario: Color suelto
+- WHEN un archivo de `web/src` usa un hexadecimal ajeno a los tokens
+- THEN el eval falla
+
+### Requirement: Hay capturas de cada pantalla nueva sin desborde a 375 px
+`docs/screens/` SHALL contener cada pantalla nueva a 1280 y 375 px, y `docs/screens/overflow.json` SHALL registrar que ninguna es más ancha que su ventana.
+Evals: S008-C8
+
+#### Scenario: Capturas del panel v2
+- WHEN se listan las capturas y se lee `overflow.json`
+- THEN están las 18 capturas con su ancho AND ningún `scrollWidth` supera el ancho de la ventana

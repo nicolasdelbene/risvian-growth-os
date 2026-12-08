@@ -1,34 +1,15 @@
 // Datos sintéticos de una marca inventada. No hay datos reales en este archivo.
-import type { AlertItem, DailyPoint, DashboardData, NoticeItem } from "./contract.ts";
-
-const FROM = "2026-11-09";
-const DAYS = 30;
-
-function addDays(iso: string, n: number): string {
-  const d = new Date(`${iso}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + n);
-  return d.toISOString().slice(0, 10);
-}
-
-// Serie determinista (sin azar): dos ondas con período distinto sobre una tendencia suave.
-function buildDaily(): DailyPoint[] {
-  const out: DailyPoint[] = [];
-  for (let i = 0; i < DAYS; i++) {
-    const weekly = Math.sin((i / 7) * Math.PI * 2 - 0.9);
-    const wobble = Math.sin(i * 1.7) * 0.12;
-    const trend = 1 + i * 0.006;
-    const sales = Math.round((248000 + weekly * 62000 + wobble * 90000) * trend);
-    const spend = Math.round((71000 + Math.sin((i / 9) * Math.PI * 2) * 9000 + i * 350) / 100) * 100;
-    out.push({ date: addDays(FROM, i), sales, spend });
-  }
-  return out;
-}
+// El fixture hace de API: arma un DashboardData ya calculado para cualquier rango.
+import type { AlertItem, DashboardData, DateRange, NoticeItem } from "./contract.ts";
+import { actions, agents, modules, priority, reports } from "./content.ts";
+import { PERIODS } from "./periods.ts";
+import { campaignsFor, dailyFor, funnelFor, mainKpis, paidKpis, storeKpis } from "./series.ts";
 
 const alerts: AlertItem[] = [
   {
     id: "al-104",
     campaign: "Remarketing carrito · verano",
-    spend: 48200,
+    spend: 48100,
     currency: "ARS",
     days: 4,
     severity: "alta",
@@ -98,7 +79,7 @@ const notices: NoticeItem[] = [
     id: "nt-31",
     sentAt: "2026-12-08T08:05",
     channel: "whatsapp",
-    title: "Remarketing carrito · verano gastó 48.200 sin ventas",
+    title: "Remarketing carrito · verano gastó 48.100 sin ventas",
     summary: "4 días seguidos sin compras. Te sugerimos pausarla hoy.",
     alertId: "al-104",
   },
@@ -144,17 +125,25 @@ const notices: NoticeItem[] = [
   },
 ];
 
-export const fixtureData: DashboardData = {
-  brand: { id: "casa-norte", name: "Casa Norte" },
-  range: { from: FROM, to: addDays(FROM, DAYS - 1) },
-  currency: "ARS",
-  kpis: [
-    { id: "sales", label: "Ventas cobradas", value: 8142500, unit: "currency", currency: "ARS", deltaPct: 12.4, goodWhen: "up" },
-    { id: "adSpend", label: "Gasto en anuncios", value: 2386000, unit: "currency", currency: "ARS", deltaPct: 4.1, goodWhen: "down" },
-    { id: "efficiency", label: "Eficiencia de marketing", value: 3.41, unit: "ratio", currency: "ARS", deltaPct: 8, goodWhen: "up" },
-    { id: "cpa", label: "Costo por compra", value: 6820, unit: "currency", currency: "ARS", deltaPct: -3.6, goodWhen: "down" },
-  ],
-  daily: buildDaily(),
-  alerts,
-  notices,
-};
+export function buildDashboard(range: DateRange): DashboardData {
+  const currency = "ARS";
+  return {
+    brand: { id: "casa-norte", name: "Casa Norte" },
+    range: { ...range },
+    currency,
+    kpis: mainKpis(range, currency),
+    daily: dailyFor(range),
+    alerts,
+    notices,
+    modules,
+    agents,
+    actions,
+    priority,
+    reports,
+    paidGrowth: { kpis: paidKpis(range, currency), campaigns: campaignsFor(range) },
+    storeConversion: { kpis: storeKpis(range, currency), funnel: funnelFor(range) },
+  };
+}
+
+/** El período por defecto (Este mes): 30 días hasta hoy. */
+export const fixtureData: DashboardData = buildDashboard(PERIODS.mes.range);

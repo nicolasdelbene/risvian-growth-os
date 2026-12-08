@@ -19,6 +19,7 @@ flowchart TD
   TC --> TS[TokenStore con token cifrado]
   FX[fixtureProvider, luego API] --> BD[brand-dashboard]
   BD --> WEB[panel web en web/]
+  WEB --> INB[bandeja: decisiones solo en memoria]
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
@@ -101,18 +102,26 @@ Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin depend
 Variables: `TN_CLIENT_ID`, `TN_CLIENT_SECRET` (también firma los webhooks), `TOKEN_ENC_KEY` (AES-256, 32 bytes en base64). Tests: `cd workers/tiendanube && node --experimental-strip-types --test`.
 ### Panel web (`web/`)
 
-Front Vite + React + TypeScript, sin backend: lee un `DashboardData` ya calculado desde un `DataProvider`. Hoy el proveedor es el fixture sintético; luego será la API. Gráfico en SVG propio, sin librerías de UI ni de gráficos. Tres pantallas (Resumen, Alertas, Historial), cada una con estados cargando, vacío y error. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
+Front Vite + React + TypeScript, sin backend: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Hoy el proveedor es el fixture sintético, que hace de API y arma los datos de cualquier rango; luego será la API. Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
+
+Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas.
+
+La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. `web/src` no hace llamadas de red.
 
 | Pieza | Ruta |
 |---|---|
-| Contrato `DashboardData` | `web/src/data/contract.ts` |
+| Contrato `DashboardData` (módulos, agentes, acciones, evidencia, prioridad, informes) | `web/src/data/contract.ts` |
 | Proveedor y fixture sintético | `web/src/data/provider.ts`, `web/src/data/fixture.ts` |
-| Formateo y filtros (sin cálculo de negocio) | `web/src/lib/format.ts`, `web/src/lib/alerts.ts` |
-| Pantallas | `web/src/screens/{Resumen,Alertas,Historial}.tsx` |
-| Componentes (barra lateral, KPI, gráfico, estados) | `web/src/components/` |
+| Serie sintética y agregados por rango (el papel de la API) | `web/src/data/series.ts` |
+| Contenido sintético de módulos, agentes, acciones e informes | `web/src/data/content.ts` |
+| Períodos del filtro | `web/src/data/periods.ts` |
+| Rutas, decisiones de la bandeja, formateo | `web/src/lib/{routes,queue,format,alerts}.ts` |
+| Pantallas | `web/src/screens/{Prioridad,Resumen,Informes,Modulo,Agentes,Bandeja,Alertas,Historial}.tsx` |
+| Componentes (barra lateral y encabezado, período, KPI con tendencia, evidencia, gráfico, estados) | `web/src/components/` |
 | Tokens y estilos | `web/src/styles/tokens.css`, `web/src/styles/app.css` |
-| Tests (`vitest`, junto al código) | `web/src/**/*.test.{ts,tsx}` |
-| Capturas 1280 y 375 px | `docs/screens/` |
+| Tests (`vitest`, junto al código, uno por criterio de 008) | `web/src/**/*.test.{ts,tsx}` |
+| Capturas 1280 y 375 px, y medición de desborde | `docs/screens/*.png`, `docs/screens/overflow.json` |
+| Script de capturas (Chrome del sistema vía CDP) | `web/scripts/capture.mjs` |
 
 Correrlo: `web/README.md`. Los evals instalan `web/node_modules` con `npm ci` si falta.
 

@@ -1,0 +1,98 @@
+{
+  "prioridad-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "informes-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "modulo-paid-growth-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "modulo-store-conversion-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "modulo-no-disponible-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "agentes-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "agente-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "agente-creativo-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "bandeja-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "resumen-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "alertas-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "historial-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "prioridad-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "informes-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "modulo-paid-growth-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "modulo-store-conversion-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "modulo-no-disponible-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "agentes-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "agente-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "agente-creativo-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "bandeja-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "resumen-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "alertas-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "historial-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  }
+}
