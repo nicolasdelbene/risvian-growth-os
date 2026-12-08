@@ -189,6 +189,18 @@ Evals: S010-C5
 - WHEN se abren Prioridad, Informes, un módulo activo, Agentes o la Bandeja con datos del Worker
 - THEN se ve "Ejemplo" AND Resumen, Alertas e Historial no lo muestran
 
+#### Requirement: La barra lateral es fija y la persona la oculta o la muestra
+La barra lateral SHALL quedar fija al hacer scroll y, en escritorio, SHALL ocultarse con "Ocultar menú" y volver con "Mostrar menú" del encabezado, recordando la elección entre visitas; la nota de datos de ejemplo SHALL aparecer solo con el fixture.
+Evals: S010-C1
+
+##### Scenario: La persona oculta el menú y recarga
+- WHEN la persona toca "Ocultar menú" y vuelve a abrir el panel
+- THEN la barra sigue oculta AND el encabezado ofrece "Mostrar menú"
+
+##### Scenario: Panel con datos reales
+- WHEN el panel usa el API
+- THEN la barra no dice "Datos de ejemplo"
+
 #### Requirement: El bundle no lleva claves
 El build de `web/`, con y sin `VITE_API_URL`, SHALL no contener `SUPABASE_SERVICE_KEY` ni valores con forma de clave aunque la variable esté en el entorno del build.
 Evals: S010-C7

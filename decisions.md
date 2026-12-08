@@ -270,6 +270,7 @@
 **Por qué**: dos specs en paralelo; numerar por spec evita el choque de nombres.
 **La invalidaría**: que 009 no se mergee: entonces habría que renumerar antes de aplicar.
 
+<<<<<<< HEAD
 ## 2026-12-08 · [conectores] Un solo módulo de cifrado de credenciales; el descifrado reconoce los dos formatos guardados
 
 **Qué se decide**: `src/crypto/credentials.ts` es la única implementación de AES-256-GCM. Cifra en `base64(iv || cifrado)` por defecto y en `<iv>.<cifrado>` si se pide `"dotted"` (Meta lo pide, para no cambiar lo guardado). Descifra los dos. La clave llega por parámetro; `CRED_ENC_KEY`, `TOKEN_ENC_KEY` y `TOKEN_KEY` siguen separadas.
@@ -341,3 +342,10 @@
 **Qué se decide**: `SUPABASE_URL`, `META_APP_ID` y `VITE_API_URL` no se escriben en ningún archivo del repo; `scripts/deploy.sh` las exige y las pasa con `--var` (como se desplegó `risvian-daily`).
 **Por qué**: el repo es público y el chequeo de la spec 012 prohíbe valores de `.env` versionados.
 **La invalidaría**: que el repo pase a ser privado y convenga fijar las URLs en `[vars]`.
+=======
+## 2026-12-08 · [panel] La barra lateral queda fija y en escritorio la persona la oculta o la muestra; la elección se recuerda
+
+**Qué se decide**: la barra lateral es `position: fixed` (no se mueve con el scroll). En escritorio (más de 1024 px) tiene un botón "Ocultar menú" arriba a la derecha y, oculta, el encabezado muestra "Mostrar menú" en su lugar; el contenido ocupa todo el ancho. La elección se guarda en `localStorage` (`risvian.sidebar`) y sobrevive a recargas; sin almacenamiento disponible queda visible. Bajo 1024 px sigue el menú desplegable de siempre y la preferencia no lo afecta. Oculta del todo, sin riel de íconos. La nota "Datos de ejemplo: nada de lo que ves es real" de la barra solo aparece con el fixture.
+**Por qué**: pedido de la persona durante la spec 010 ("el menú de la izquierda debe estar fijo y se debe poder ocultar y desocultar a gusto"). Un riel de íconos agrega un tercer estado que nadie pidió; la nota de ejemplo era falsa con datos reales.
+**La invalidaría**: que se pida un estado intermedio (solo íconos) o que la preferencia tenga que viajar entre dispositivos.
+>>>>>>> 431f28c (Panel: barra lateral fija que la persona oculta o muestra (pedido durante la spec 010))

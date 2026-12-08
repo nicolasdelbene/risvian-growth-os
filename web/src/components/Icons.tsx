@@ -42,6 +42,12 @@ const PATHS = {
   calendario: <path d="M5 6h14v14H5zM5 10h14M9 4v4M15 4v4" />,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
   cerrar: <path d="M6 6l12 12M18 6L6 18" />,
+  panel: (
+    <>
+      <rect x="3.5" y="4.5" width="17" height="15" rx="2.5" />
+      <path d="M9.5 4.5v15" />
+    </>
+  ),
   flecha: <path d="M5 12h14m-5-5l5 5-5 5" />,
   chevron: <path d="M7 10l5 5 5-5" />,
   check: <path d="M5 12.5l4.5 4.5L19 7.5" />,

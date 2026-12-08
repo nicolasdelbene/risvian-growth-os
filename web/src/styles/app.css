@@ -46,14 +46,17 @@ a { color: inherit; }
 .label-on-dark { color: var(--tinta-calida-rotulo); }
 .mono-strong { font-family: var(--font-mono); font-weight: 500; font-size: 15px; }
 /* ---------- layout ---------- */
-.shell { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 100vh; }
-.main-col { min-width: 0; display: flex; flex-direction: column; }
+.shell { --sidebar-w: 264px; min-height: 100vh; }
+.main-col { min-width: 0; min-height: 100vh; display: flex; flex-direction: column; margin-left: var(--sidebar-w); transition: margin-left 0.3s cubic-bezier(0.2, 0.7, 0.2, 1); }
 .main { min-width: 0; flex: 1; padding: var(--space-3) var(--space-4) var(--space-7); outline: none; }
 .container { max-width: 1100px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
 
 /* ---------- barra lateral (tinta cálida) ---------- */
+/* Fija: no se mueve con el scroll de la página. En escritorio la persona la oculta o la muestra. */
 .sidebar {
-  position: sticky; top: 0; height: 100vh; overflow-y: auto; overscroll-behavior: contain;
+  position: fixed; z-index: 20; left: 0; top: 0; bottom: 0; width: var(--sidebar-w);
+  overflow-y: auto; overscroll-behavior: contain;
+  transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1), visibility 0.3s;
   background: var(--tinta-calida); color: var(--tinta-calida-texto);
   display: flex; flex-direction: column; gap: var(--space-2);
   padding: var(--space-3) 12px 12px;
@@ -67,6 +70,10 @@ a { color: inherit; }
 .logo-glyph { fill: none; stroke: var(--tinta); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 .logo-word { font-family: var(--font-display); font-weight: 600; font-size: 22px; letter-spacing: -0.03em; color: var(--papel); }
 .sidebar .sidebar-close { display: none; }
+@media (min-width: 1025px) {
+  .shell[data-sidebar="oculto"] .sidebar { transform: translateX(-105%); visibility: hidden; }
+  .shell[data-sidebar="oculto"] .main-col { margin-left: 0; }
+}
 .sidebar > * { flex: none; }
 
 .search {
@@ -557,11 +564,9 @@ a { color: inherit; }
   .kpi-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 1024px) {
-  .shell { grid-template-columns: minmax(0, 1fr); }
-  .sidebar {
-    position: fixed; z-index: 40; left: 0; top: 0; bottom: 0; width: min(300px, 86vw); height: auto;
-    transform: translateX(-105%); visibility: hidden; transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1), visibility 0.3s;
-  }
+  .main-col { margin-left: 0; }
+  .sidebar { z-index: 40; width: min(300px, 86vw); transform: translateX(-105%); visibility: hidden; }
+  .sidebar .sidebar-hide, .topbar .sidebar-show { display: none; }
   .sidebar[data-open] { transform: none; visibility: visible; }
   .sidebar .sidebar-close, .topbar .menu-btn { display: grid; }
   .scrim { position: fixed; inset: 0; z-index: 30; background: color-mix(in srgb, var(--tinta) 45%, transparent); }
