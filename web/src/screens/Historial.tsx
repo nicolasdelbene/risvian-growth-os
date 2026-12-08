@@ -5,7 +5,7 @@ import { isEmpty } from "../lib/alerts.ts";
 import { formatDateTime } from "../lib/format.ts";
 import type { Load } from "../lib/useDashboard.ts";
 
-const CHANNEL: Record<"whatsapp" | "email", string> = { whatsapp: "WhatsApp", email: "Email" };
+const CHANNEL: Record<"whatsapp" | "email" | "telegram", string> = { whatsapp: "WhatsApp", email: "Email", telegram: "Telegram" };
 
 export function HistorialView({ state, onRetry }: { state: Load<DashboardData>; onRetry?: () => void }) {
   return (
@@ -29,7 +29,7 @@ export function HistorialView({ state, onRetry }: { state: Load<DashboardData>; 
                 <span className="timeline-dot" aria-hidden="true" />
                 <div className="timeline-meta">
                   <time className="label" dateTime={n.sentAt}>{formatDateTime(n.sentAt)}</time>
-                  <span className="chip chip-neutral">{CHANNEL[n.channel]}</span>
+                  {n.channel && <span className="chip chip-neutral">{CHANNEL[n.channel]}</span>}
                 </div>
                 <h2 className="timeline-title">{n.title}</h2>
                 <p className="timeline-text">{n.summary}</p>

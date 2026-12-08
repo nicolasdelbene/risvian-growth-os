@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { routeTitle, Sidebar, Topbar } from "./components/Layout.tsx";
 import { PeriodFilter, periodLabel, type PeriodState } from "./components/PeriodFilter.tsx";
 import type { DashboardData } from "./data/contract.ts";
 import { PERIODS } from "./data/periods.ts";
-import { fixtureProvider } from "./data/provider.ts";
+import { chooseProvider, clearToken, readToken, saveToken } from "./data/apiProvider.ts";
+import type { DataProvider } from "./data/provider.ts";
 import { activeAlerts } from "./lib/alerts.ts";
 import { applyDecisions, decide, pending, undo, type Decision, type Decisions } from "./lib/queue.ts";
 import { parseRoute, type Route } from "./lib/routes.ts";
 import { useDashboard, type Load } from "./lib/useDashboard.ts";
+import { AccesoView, type AccessError } from "./screens/Acceso.tsx";
 import { AgentesView, AgenteView } from "./screens/Agentes.tsx";
 import { AlertasView } from "./screens/Alertas.tsx";
 import { BandejaView } from "./screens/Bandeja.tsx";
@@ -63,12 +65,65 @@ export function Screen({
   }
 }
 
-export function App() {
+/** Un 401 del API: el token no sirve y hay que volver a la pantalla de acceso. */
+export function isUnauthorized(state: Load<unknown>): boolean {
+  return state.status === "error" && state.kind === "no-autorizado";
+}
+
+export interface AppConfig {
+  /** `VITE_API_URL`. Sin ella el panel usa el fixture sintético. */
+  apiUrl?: string;
+  /** Dónde queda el token de acceso: `sessionStorage` en el navegador. */
+  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  fetch?: typeof fetch;
+}
+
+/** Con API y sin token muestra la pantalla de acceso; un 401 borra el token y vuelve a ella. */
+export function App({ config }: { config: AppConfig }) {
+  const [token, setToken] = useState<string | null>(() => (config.apiUrl ? readToken(config.storage) : null));
+  const [accessError, setAccessError] = useState<AccessError | null>(null);
+  const tokenRef = useRef(token);
+  tokenRef.current = token;
+  const { mode, provider } = useMemo(
+    () => chooseProvider(config.apiUrl, { getToken: () => tokenRef.current, fetch: config.fetch }),
+    [config.apiUrl, config.fetch],
+  );
+
+  if (mode === "api" && !token) {
+    return (
+      <AccesoView
+        error={accessError}
+        onSubmit={(t) => {
+          saveToken(config.storage, t);
+          setAccessError(null);
+          setToken(t);
+        }}
+      />
+    );
+  }
+  return (
+    <Panel
+      key={token ?? "fixture"}
+      provider={provider}
+      onUnauthorized={() => {
+        clearToken(config.storage);
+        setAccessError("rechazado");
+        setToken(null);
+      }}
+    />
+  );
+}
+
+function Panel({ provider, onUnauthorized }: { provider: DataProvider; onUnauthorized: () => void }) {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [period, setPeriod] = useState<PeriodState>({ id: "semana", range: PERIODS.semana.range });
   const [decisions, setDecisions] = useState<Decisions>({});
   const [menuOpen, setMenuOpen] = useState(false);
-  const { state: loaded, retry } = useDashboard(fixtureProvider, BRAND_ID, period.range);
+  const { state: loaded, retry } = useDashboard(provider, BRAND_ID, period.range);
+
+  useEffect(() => {
+    if (isUnauthorized(loaded)) onUnauthorized();
+  }, [loaded, onUnauthorized]);
 
   useEffect(() => {
     const onHash = () => {

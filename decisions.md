@@ -215,6 +215,73 @@
 **Por qué**: una marca no entra al proceso diario hasta que la persona la activa con sus destinos cargados. La spec nombra `CRED_ENC_KEY`; unificarla con `TOKEN_ENC_KEY` (004) y `TOKEN_KEY` (007) queda abierto. ❓ Cierra la persona.
 **La invalidaría**: que se unifique el almacenamiento de tokens de 004 y 007 en `brand_credentials`.
 
+## 2026-12-08 · [contrato] Lo que no sale de datos reales lleva `source: "example"` por ítem y el panel pone una nota "Ejemplo" por pantalla
+
+**Qué se decide**: `ModuleInfo`, `AgentInfo`, `ActionItem`, `WeeklyPriority`, `ReportItem`, `paidGrowth` y `storeConversion` aceptan `source?: "example"`; KPIs, serie, alertas y avisos no lo llevan nunca. El Worker lo agrega; el fixture local no. Cada pantalla con algo marcado muestra arriba una nota con el chip "Ejemplo" (`ExampleNote`); en la Prioridad la nota queda sobre la prioridad y la cola, no sobre los indicadores reales.
+**Por qué**: un campo opcional no rompe las pantallas ni los tests de 008 y deja que cada ítem diga lo suyo cuando algunos pasen a ser reales; un chip por tarjeta repetía el rótulo decenas de veces en la Bandeja. El fixture sin marcas conserva las capturas de 008.
+**La invalidaría**: que una pantalla mezcle ítems reales y de ejemplo en la misma lista: ahí el rótulo tiene que ir por ítem.
+
+## 2026-12-08 · [panel] El acceso es pegar el token de la marca; vive en `sessionStorage` y un 401 lo borra y vuelve a la pantalla de acceso
+
+**Qué se decide**: con `VITE_API_URL` y sin token, el panel muestra la pantalla de acceso (campo de contraseña, "Entrar"). Errores: campo vacío ("Pegá el código…") y rechazado ("Ese código no funciona…"), este después de un 401 del API. Una falla de red o un 5xx se muestran en la pantalla con el estado de error y "Reintentar", sin borrar el token. El `brandId` del panel no viaja: la marca sale del token. No hay botón de salir: el token muere al cerrar la pestaña.
+**Por qué**: la spec pide una pantalla mínima; validar el token con el mismo pedido de datos evita un endpoint más. `sessionStorage` acota la exposición a una pestaña.
+**La invalidaría**: el login por email o varios usuarios por marca (fuera de alcance de 010).
+
+## 2026-12-08 · [api] Las alertas reales salen de `detect` evaluado día por día y agrupado en episodios
+
+**Qué se decide**: para cada día del rango con datos de anuncios se corre `detect` sobre los 7 días que terminan ahí, con la regla del proceso diario (`minSpend: 10`, `windowDays: 7`, copiada de `src/delivery/daily.ts`). Los días seguidos en que una campaña dispara son un episodio: `date` es el primero; `status` es `activa` si dispara el último día con datos del rango y si no `resuelta`; nunca `ignorada`. `days` es la racha de días con gasto y sin compras hasta el último día del episodio. `severity` sale de la parte del gasto de la ventana que se llevó la campaña: 25 % o más `alta`, 10 % o más `media`, menos `baja`. `action` es un texto fijo por severidad.
+**Por qué**: la tabla `alerts` guarda solo el texto del aviso, sin campaña, gasto ni días; recalcular con la regla del núcleo da los campos del contrato sin parsear texto. Como la regla exige 7 días sin compras, la racha no distingue gravedad; la parte del gasto sí.
+**La invalidaría**: que el proceso diario (spec 009) guarde las alertas con sus campos; entonces se leen de la base. También que la regla del núcleo cambie de ventana: la copia de `ALERT_RULE` tiene que seguirla.
+
+## 2026-12-08 · [api] Los avisos del historial salen de la tabla `alerts`, en hora de Argentina y sin canal
+
+**Qué se decide**: cada fila de `alerts` es un aviso: título la primera línea del texto, resumen el resto, hora `created_at` en UTC−3. `NoticeItem.channel` pasa a opcional (y admite `telegram`); el Worker no lo manda porque la base no lo registra y el panel no muestra chip de canal.
+**Por qué**: inventar el canal sería un dato falso presentado como real. Argentina no tiene horario de verano.
+**La invalidaría**: que la base registre el canal de cada envío (spec 009 con `sent_alerts`).
+
+## 2026-12-08 · [contrato] `KpiCard.value` y `deltaPct` aceptan `null`
+
+**Qué se decide**: un divisor cero da `null` en el valor (eficiencia, costo por compra) o en la variación (período anterior en cero o vacío). El panel muestra "—" y "Sin período anterior para comparar".
+**Por qué**: la spec pide `null` ante divisor cero; un 0 o un 100 % serían números falsos.
+**La invalidaría**: nada previsible.
+
+## 2026-12-08 · [api] El Worker lee la base con su propio `ApiRepository`, sin ampliar `Repository`
+
+**Qué se decide**: `workers/api/src/repo.ts` define `ApiRepository` (tres listados del núcleo más `getBrand`) y un `AccessStore` aparte para `brand_access`, con implementación en memoria y por PostgREST. `src/repo/repository.ts` no cambia.
+**Por qué**: la spec 009 amplía `Repository` en paralelo; tocarlo acá garantizaba un conflicto. Separar el acceso del repositorio de datos deja probar que un 401 no lee datos.
+**La invalidaría**: que 009 se mergee con un `getBrand` o equivalente: entonces `ApiRepository` pasa a ser un `Pick` de `Repository`.
+
+## 2026-12-08 · [evals] `S008-C5` admite red solo en `web/src/data/apiProvider.ts`
+
+**Qué se decide**: el chequeo de "sin llamadas de red en `web/src`" excluye ese único archivo; el requisito de `brand-dashboard` se modifica con el mismo texto.
+**Por qué**: la spec 010 pide un proveedor que llame al API desde el front; el resto del panel sigue sin red y el test de la bandeja sigue espiando `fetch`.
+**Reemplaza a**: la regla de 008 "web/src no hace llamadas de red".
+**La invalidaría**: un segundo archivo del front que necesite red.
+
+## 2026-12-08 · [api] Paid Growth y Store Conversion siguen siendo de ejemplo
+
+**Qué se decide**: el Worker devuelve las métricas y tablas de esos dos módulos del fixture, marcadas `source: "example"`.
+**Por qué**: `ad_days` no guarda ventas atribuidas por campaña (la eficiencia por campaña no se puede calcular) y no hay visitas ni embudo en la base. La spec solo exige reales KPIs, serie, alertas e historial.
+**La invalidaría**: que Meta y Tiendanube sumen esos datos a la base.
+
+## 2026-12-08 · [base] La migración de acceso es la 0003 y no hay 0002 en esta rama
+
+**Qué se decide**: `db/migrations/0003_brand_access.sql`, como dice la spec; la 0002 la escribe la spec 009.
+**Por qué**: dos specs en paralelo; numerar por spec evita el choque de nombres.
+**La invalidaría**: que 009 no se mergee: entonces habría que renumerar antes de aplicar.
+
+## 2026-12-08 · [conectores] Un solo módulo de cifrado de credenciales; el descifrado reconoce los dos formatos guardados
+
+**Qué se decide**: `src/crypto/credentials.ts` es la única implementación de AES-256-GCM. Cifra en `base64(iv || cifrado)` por defecto y en `<iv>.<cifrado>` si se pide `"dotted"` (Meta lo pide, para no cambiar lo guardado). Descifra los dos. La clave llega por parámetro; `CRED_ENC_KEY`, `TOKEN_ENC_KEY` y `TOKEN_KEY` siguen separadas.
+**Por qué**: tres copias podían divergir; los dos formatos ya existen en datos guardados y cambiarlos exigiría migrar. Unificar las claves queda fuera de alcance y no se toca.
+**La invalidaría**: que se unifique el almacenamiento de tokens en `brand_credentials` y se migre a un solo formato.
+
+## 2026-12-08 · [conectores] El 400 con código 190 de Meta es credencial rechazada; `fetchOrders` cubre el día final
+
+**Qué se decide**: `isAuthError` (alias `isAuthRejected`) devuelve verdadero para 401, 403 y 400 con `error.code` 190, con cualquier subcódigo. `fetchOrders` manda `created_at_max` como `<to>T23:59:59` cuando `to` es una fecha sola.
+**Por qué**: la documentación de Meta define 190 como token vencido o revocado pero no fija el estado HTTP (abierto en `docs/research/2026-12-08-meta-error-190.md`). Con solo la fecha, el límite era el comienzo del día y se perdían los pedidos del último día.
+**La invalidaría**: que Meta devuelva el 190 con un estado distinto de 400, o que Tiendanube interprete `T23:59:59` sin zona de otro modo que el esperado (❓ la zona horaria de la tienda no está verificada).
+
 ## 2026-12-08 · [informe-semanal] La clave de la semana es el lunes `YYYY-MM-DD` de la semana lunes a domingo anterior, en UTC
 
 **Qué se decide**: `previousWeek(now)` devuelve `{from: lunes, to: domingo}` de la última semana completa antes del día de `now` (UTC); `reports.week_start` es ese lunes, tipo `date`. Una corrida tardía (martes, reintento manual) informa la misma semana.

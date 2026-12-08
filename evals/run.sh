@@ -388,9 +388,10 @@ s008_vitest() {
 
 s008_c5() {
   local hits
-  hits=$(grep -rnE '\bfetch\(|XMLHttpRequest|new WebSocket|sendBeacon|EventSource' web/src --include='*.ts' --include='*.tsx' | grep -vE '\.test\.tsx?:' || true)
-  if [ -n "$hits" ]; then ko S008-C5; ev "llamadas de red en web/src: $hits"; return; fi
-  s008_vitest S008-C5 src/screens/bandeja.test.tsx "aprobar/rechazar se reflejan en la cola de Prioridad, fetch/XHR espiados sin llamadas; web/src sin APIs de red"
+  # Spec 010: el único archivo de web/src que habla con la red es el proveedor del API.
+  hits=$(grep -rnE '\bfetch\(|XMLHttpRequest|new WebSocket|sendBeacon|EventSource' web/src --include='*.ts' --include='*.tsx' | grep -vE '\.test\.tsx?:|^web/src/data/apiProvider\.ts:' || true)
+  if [ -n "$hits" ]; then ko S008-C5; ev "llamadas de red en web/src fuera de apiProvider.ts: $hits"; return; fi
+  s008_vitest S008-C5 src/screens/bandeja.test.tsx "aprobar/rechazar se reflejan en la cola de Prioridad, fetch/XHR espiados sin llamadas; web/src sin APIs de red fuera de apiProvider.ts"
 }
 
 s008_c8() {
@@ -477,6 +478,110 @@ s002_test S009-C6 workers/daily/src/daily.test.ts 1 '^C6 '
 s002_test S009-C7 workers/daily/src/daily.test.ts 1 '^C7 '
 s009_c8
 s009_c9
+
+# ---- Spec 010 · API de la marca y panel con datos reales ----
+
+S010_TEST=workers/api/src/api.test.ts
+
+s010_c1() {
+  local out bad=0 s
+  if ! out=$($NODE --test workers/api/ 2>&1); then bad=1; ev "workers/api: $out"; else ev "workers/api: $(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; fi
+  s003_web || { ko S010-C1; ev "no se pudo instalar web/node_modules"; return; }
+  for s in build typecheck test; do
+    if ! out=$(cd web && npm run "$s" 2>&1); then bad=1; ev "npm run $s falló: $out"; fi
+  done
+  if [ "$bad" = 0 ]; then ok S010-C1; ev "web/: build, typecheck y test exit 0; $(printf '%s\n' "$out" | grep -E '^ +Tests ' | tr -s ' ')"; else ko S010-C1; fi
+}
+
+# C2: los tests de authenticate y, además, la migración guarda solo el hash, con RLS y sin políticas.
+s010_c2() {
+  local sql=db/migrations/0003_brand_access.sql good=1 body out c
+  [ -f "$sql" ] || { ko S010-C2; ev "falta $sql"; return; }
+  body=$(awk 'tolower($0) ~ /^create table brand_access / {f=1; next} f && /^\);/ {exit} f {print}' "$sql")
+  for c in brand_id token_hash created_at revoked_at; do
+    printf '%s\n' "$body" | grep -qE "^[[:space:]]+$c[[:space:]]" || { good=0; ev "falta la columna $c"; }
+  done
+  if printf '%s\n' "$body" | grep -vE '^[[:space:]]+(brand_id|token_hash|created_at|revoked_at)[[:space:]]' | grep -q .; then
+    good=0; ev "brand_access tiene columnas de más (¿el token en claro?)"
+  fi
+  grep -qiE '^alter table brand_access enable row level security;' "$sql" || { good=0; ev "falta RLS en brand_access"; }
+  if grep -qiE 'create policy [a-z_]+ on brand_access' "$sql"; then good=0; ev "brand_access no debe tener políticas"; fi
+  out=$( (s002_test S010-C2 "$S010_TEST" 3 '^C2 ') 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S010-C2' || { good=0; ev "$out"; }
+  if [ "$good" = 1 ]; then ok S010-C2; ev "3 tests de authenticate y hash; 0003 con solo el hash, RLS y sin políticas"; else ko S010-C2; fi
+}
+
+s010_c5() {
+  local out good=1
+  out=$( (s002_test S010-C5 "$S010_TEST" 1 '^C5 ') 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S010-C5' || { good=0; ev "$out"; }
+  out=$( (s008_vitest S010-C5 src/screens/ejemplo.test.tsx "render") 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S010-C5' || { good=0; ev "$out"; }
+  if [ "$good" = 1 ]; then ok S010-C5; ev "el Worker marca source example lo no real; render: 7 pantallas rotuladas, Resumen/Alertas/Historial sin rótulo"; else ko S010-C5; fi
+}
+
+# C7: el bundle, sin API y con VITE_API_URL, no contiene la clave de servicio ni valores con forma de
+# clave, aunque la variable esté en el entorno del build.
+s010_c7() {
+  local tmp out bad=0 canary="canary-service-key-no-debe-aparecer-010" d hits
+  s003_web || { ko S010-C7; ev "no se pudo instalar web/node_modules"; return; }
+  tmp=$(mktemp -d)
+  if ! out=$(cd web && SUPABASE_SERVICE_KEY="$canary" npx vite build --outDir "$tmp/fixture" --emptyOutDir 2>&1); then bad=1; ev "$out"; fi
+  if ! out=$(cd web && SUPABASE_SERVICE_KEY="$canary" VITE_API_URL="https://api.ejemplo.test" npx vite build --outDir "$tmp/api" --emptyOutDir 2>&1); then bad=1; ev "$out"; fi
+  for d in "$tmp/fixture" "$tmp/api" web/dist; do
+    [ -d "$d" ] || { bad=1; ev "no existe $d"; continue; }
+    hits=$(grep -rlE "SUPABASE_SERVICE_KEY|service_role|$canary|eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}|[a-z0-9]{20}\.supabase\.co" "$d" 2>/dev/null)
+    if [ -n "$hits" ]; then bad=1; ev "patrón de clave en: $hits"; fi
+  done
+  grep -rqF "api.ejemplo.test" "$tmp/api" || { bad=1; ev "el build con VITE_API_URL no la incluye (¿no se armó en modo API?)"; }
+  rm -rf "$tmp"
+  if [ "$bad" = 0 ]; then ok S010-C7; ev "web/dist y builds con y sin VITE_API_URL sin SUPABASE_SERVICE_KEY, canario ni valores con forma de clave"; else ko S010-C7; fi
+}
+
+s010_c1
+s010_c2
+s002_test S010-C3 "$S010_TEST" 1 '^C3 '
+s002_test S010-C4 "$S010_TEST" 2 '^C4 '
+s010_c5
+s002_test S010-C6 "$S010_TEST" 1 '^C6 '
+s010_c7
+s008_vitest S010-C8 src/data/apiProvider.test.tsx "apiProvider con fetch falso: datos válidos, 401 a la pantalla de acceso, falla de red con reintento, fixture sin VITE_API_URL"
+s002_test S010-C9 "$S010_TEST" 1 '^C9 '
+
+# ---- Spec 015 · endurecimiento de conectores ----
+
+s015_c1() {
+  local out
+  if out=$($NODE --test 'src/**/*.test.ts' 'workers/**/*.test.ts' 2>&1); then ok S015-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S015-C1; ev "$out"; fi
+}
+
+s015_c4() {
+  local hits
+  hits=$(grep -rnE 'AES-GCM|subtle\.(encrypt|decrypt)' --include='*.ts' --include='*.js' --include='*.tsx' src workers scripts web 2>/dev/null | grep -v '^src/crypto/' | grep -v '/node_modules/')
+  if [ -z "$hits" ] && [ -f src/crypto/credentials.ts ]; then ok S015-C4; ev "AES-GCM solo en src/crypto/credentials.ts"; else ko S015-C4; ev "${hits:-falta src/crypto/credentials.ts}"; fi
+}
+
+s015_c6() {
+  local bad=0 hits val vals
+  hits=$(git ls-files | grep -v '^evals/run.sh$' | xargs grep -lE 'EAA[A-Za-z0-9]{20,}' 2>/dev/null)
+  if [ -n "$hits" ]; then bad=1; ev "patrón EAA en: $hits"; fi
+  if git ls-files --error-unmatch .env >/dev/null 2>&1; then bad=1; ev ".env está versionado"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if git ls-files -z | xargs -0 grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en archivos versionados"; fi
+    done <<< "$vals"
+  fi
+  if [ "$bad" = 0 ]; then ok S015-C6; ev "ningún archivo versionado trae el patrón EAA ni valores de .env"; else ko S015-C6; fi
+}
+
+s015_c1
+s002_test S015-C2 src/connectors/http.test.ts 1 '^C2 '
+s002_test S015-C3 src/crypto/credentials.test.ts 1 '^C3 '
+s015_c4
+s002_test S015-C5 src/connectors/tiendanube.test.ts 1 '^C5 '
+s015_c6
 
 # ---- Spec 013 · informe semanal programado ----
 

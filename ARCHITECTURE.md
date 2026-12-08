@@ -17,7 +17,9 @@ flowchart TD
   MC --> META
   TNB[Tiendanube botón y webhooks] --> TC[tiendanube-connection]
   TC --> TS[TokenStore con token cifrado]
-  FX[fixtureProvider, luego API] --> BD[brand-dashboard]
+  PG --> BA[brand-api]
+  BA --> BD[brand-dashboard]
+  FX[fixtureProvider sin VITE_API_URL] --> BD
   BD --> WEB[panel web en web/]
   WEB --> INB[bandeja: decisiones solo en memoria]
   CRON[cron diario 11:00 UTC] --> DR[daily-run]
@@ -44,6 +46,8 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 |---|---|
 | Tipos normalizados (`Order`, `AdDay`) | `src/types.ts` |
 | Conectores (parte pura `normalize*`, parte de red `fetch*`) | `src/connectors/tiendanube.ts`, `src/connectors/meta.ts` |
+| Error de conector (`HttpError` con `code`/`subcode` de Meta; `isAuthError`: 401, 403 o 400 con código 190) | `src/connectors/http.ts`, `docs/research/2026-12-08-meta-error-190.md` |
+| Cifrado AES-256-GCM de credenciales, único en el repo (clave por parámetro; descifra base64 de iv más cifrado y `<iv>.<cifrado>`) | `src/crypto/credentials.ts` |
 | Métricas (`marketingEfficiency`, `cpa`, `salesByDay`) | `src/metrics.ts` |
 | Alerta gasto sin compras (`detect`) | `src/alerts/spend-without-purchases.ts` |
 | Texto de la alerta (`renderAlert`) | `src/render.ts` |
@@ -79,7 +83,7 @@ Funciones puras `Request` -> `Response` para un Cloudflare Worker; `fetch`, alma
 | `state` firmado con HMAC, vence a los 10 minutos | `workers/meta/src/state.ts` |
 | Canje de código y extensión del token (Graph `v27.0`) | `workers/meta/src/meta-api.ts` |
 | Renovación (`refreshIfDue`, ventana de 10 días, `needsReconnect`) | `workers/meta/src/refresh.ts` |
-| AES-GCM y `TokenStore`/`memoryStore` (propios hasta unificar con la spec 004) | `workers/meta/src/crypto.ts`, `workers/meta/src/store.ts` |
+| `TokenStore` y `memoryStore`; el cifrado es el módulo común `src/crypto/credentials.ts` (formato `<iv>.<cifrado>`) | `workers/meta/src/store.ts` |
 | Configuración de ejemplo sin valores | `workers/meta/wrangler.toml` |
 | Fuentes de Meta y puntos abiertos | `docs/research/2026-12-08-meta-oauth.md` |
 
@@ -101,7 +105,7 @@ Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credencial
 | Pieza | Ruta |
 |---|---|
 | Orquestación por marca (`runAllBrands`, `redact`) | `workers/daily/src/run.ts` |
-| Cifrado AES-GCM (`encryptCredential`, `decryptCredential`) y `loadBrandCredentials` | `workers/daily/src/credentials.ts` |
+| `loadBrandCredentials` (descifra con el módulo común `src/crypto/credentials.ts`) | `workers/daily/src/credentials.ts` |
 | Lecturas de servicio que cruzan marcas (`BrandDirectory`: marcas activas, credenciales, estado) | `workers/daily/src/directory.ts` |
 | `supabaseSentStore` sobre `sent_alerts` (hash SHA-256 con Web Crypto) | `workers/daily/src/store.ts` |
 | Canales por marca (`buildNotifiers`) y texto de reconexión (`reconnectText`) | `workers/daily/src/notify.ts` |
@@ -129,7 +133,7 @@ Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin depend
 
 | Pieza | Ruta |
 |---|---|
-| Cifrado AES-GCM y firma HMAC-SHA256 | `workers/tiendanube/src/crypto.ts` |
+| Firma HMAC-SHA256 (el cifrado es el módulo común `src/crypto/credentials.ts`) | `workers/tiendanube/src/crypto.ts` |
 | `TokenStore` y `memoryStore()` (luego Supabase) | `workers/tiendanube/src/store.ts` |
 | `GET /oauth/tiendanube/callback` | `workers/tiendanube/src/oauth.ts` |
 | `POST /webhooks/tiendanube/{store-redact,customers-redact,customers-data-request}` | `workers/tiendanube/src/webhooks.ts` |
@@ -138,18 +142,46 @@ Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin depend
 | Formato de webhooks y firma, con fuentes | `docs/research/2026-12-08-tiendanube-webhooks-y-firma.md` |
 
 Variables: `TN_CLIENT_ID`, `TN_CLIENT_SECRET` (también firma los webhooks), `TOKEN_ENC_KEY` (AES-256, 32 bytes en base64). Tests: `cd workers/tiendanube && node --experimental-strip-types --test`.
+## API de la marca (`workers/api/`)
+
+Worker que devuelve el `DashboardData` de una marca calculado con el núcleo. Funciones puras sobre `Request`/`Response`; acceso, repositorio y `fetch` se inyectan. Sin despliegue: la migración 0003, el alta de tokens y el despliegue los hace una persona.
+
+- `GET /api/dashboard?from=&to=`: `Authorization: Bearer <token>`; el hash SHA-256 del token se busca en `brand_access` (sin `revoked_at`). Sin token válido, 401 sin leer datos. Rango de hasta 366 días o 400.
+- `GET /health`: `{ ok: true }`.
+- CORS: `Access-Control-Allow-Origin` solo para `ALLOWED_ORIGIN`; el preflight de otro origen da 403.
+- Real: KPIs (ventas cobradas, gasto, eficiencia, costo por compra; variación contra el período anterior de igual duración, `null` ante divisor cero), serie diaria, alertas (`detect` por día con la regla del proceso diario, agrupada en episodios) y avisos (tabla `alerts`, hora de Argentina, sin canal).
+- Ejemplo (`source: "example"`): módulos, agentes, acciones, prioridad, informes, Paid Growth y Store Conversion, tomados de `web/src/data/`.
+
+| Pieza | Ruta |
+|---|---|
+| `hashToken`, `authenticate`, `AccessStore`, `memoryAccessStore` | `workers/api/src/auth.ts` |
+| `buildDashboard`, `alertsFor`, `noticesFor`, `isValidRange` | `workers/api/src/dashboard.ts` |
+| `ApiRepository` (memoria y Supabase por PostgREST), `supabaseAccessStore` | `workers/api/src/repo.ts` |
+| Router `handle`, `corsHeaders`, `depsFromEnv`, export del Worker | `workers/api/src/index.ts` |
+| Tests (prefijo del criterio de 010) | `workers/api/src/api.test.ts` |
+| Alta de un token: imprime el token y el SQL con su hash | `workers/api/scripts/new-token.ts` |
+| Servidor local con una marca sintética en memoria | `workers/api/scripts/dev-server.ts` |
+| Tabla `brand_access` (solo hash, RLS, sin políticas) | `db/migrations/0003_brand_access.sql` |
+| Configuración de ejemplo sin valores | `workers/api/wrangler.toml` |
+
+Variables del Worker: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `ALLOWED_ORIGIN`, solo como secretos de Wrangler. Tests: `node --experimental-strip-types --test workers/api/`.
+
 ### Panel web (`web/`)
 
-Front Vite + React + TypeScript, sin backend: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Hoy el proveedor es el fixture sintético, que hace de API y arma los datos de cualquier rango; luego será la API. Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
+Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Con `VITE_API_URL`, `apiProvider` pide los datos al API de la marca con el token pegado en la pantalla de acceso (guardado en `sessionStorage`); un 401 borra el token y vuelve a esa pantalla. Sin `VITE_API_URL`, el proveedor es el fixture sintético, que arma los datos de cualquier rango. Lo que llega marcado `source: "example"` se rotula "Ejemplo". Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
 
 Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas.
 
-La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. `web/src` no hace llamadas de red.
+La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. El único archivo de `web/src` que hace llamadas de red es `web/src/data/apiProvider.ts`.
 
 | Pieza | Ruta |
 |---|---|
 | Contrato `DashboardData` (módulos, agentes, acciones, evidencia, prioridad, informes) | `web/src/data/contract.ts` |
 | Proveedor y fixture sintético | `web/src/data/provider.ts`, `web/src/data/fixture.ts` |
+| Proveedor del API, elección por `VITE_API_URL` y token en `sessionStorage` | `web/src/data/apiProvider.ts` |
+| Pantalla de acceso | `web/src/screens/Acceso.tsx` |
+| Rótulo "Ejemplo" (`ExampleNote`, `isExample`) | `web/src/components/ExampleNote.tsx` |
+| Capturas del modo API (acceso, rechazo, datos sintéticos del servidor local) | `docs/screens/api-*.png`, `docs/screens/overflow-api.json`, `web/scripts/capture-api.mjs` |
 | Serie sintética y agregados por rango (el papel de la API) | `web/src/data/series.ts` |
 | Contenido sintético de módulos, agentes, acciones e informes | `web/src/data/content.ts` |
 | Períodos del filtro | `web/src/data/periods.ts` |

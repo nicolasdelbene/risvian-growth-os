@@ -1,5 +1,5 @@
 import type { AdDay } from "../types.ts";
-import { HttpError } from "./http.ts";
+import { HttpError, readMetaErrorDetail } from "./http.ts";
 
 interface RawAdRow {
   date_start: string;
@@ -45,7 +45,7 @@ export async function fetchAdDays(args: {
   let url: string | undefined = `https://graph.facebook.com/v21.0/${id}/insights?${params}`;
   while (url) {
     const res: Response = await f(url, { headers: { Authorization: `Bearer ${args.token}` } });
-    if (!res.ok) throw new HttpError(`Meta respondió ${res.status}`, res.status);
+    if (!res.ok) throw new HttpError(`Meta respondió ${res.status}`, res.status, await readMetaErrorDetail(res));
     const body = (await res.json()) as { data: unknown; paging?: { next?: string } };
     out.push(...normalizeAdDays(body.data));
     url = body.paging?.next;

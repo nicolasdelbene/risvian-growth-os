@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { memoryRepository } from "../../../src/repo/memory.ts";
 import type { LlmClient } from "../../../src/llm/client.ts";
 import { templateReport } from "../../../src/report/template.ts";
-import { encryptCredential } from "./credentials.ts";
+import { encryptCredential } from "../../../src/crypto/credentials.ts";
 import { memoryDirectory, type ActiveBrand, type CredentialRow } from "./directory.ts";
 import { previousWeek, runWeeklyForAllBrands, type WeeklyDeps } from "./weekly.ts";
 import { DAILY_CRON, WEEKLY_CRON, pickJob, runScheduled, type Env } from "./index.ts";

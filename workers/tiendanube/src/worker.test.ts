@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encrypt, decrypt, verifyHmac } from "./crypto.ts";
+import { encryptCredential as encrypt, decryptCredential as decrypt } from "../../../src/crypto/credentials.ts";
+import { verifyHmac } from "./crypto.ts";
 import { memoryStore } from "./store.ts";
 import worker, { type Env } from "./index.ts";
 

@@ -1,4 +1,4 @@
-import { encrypt } from "./crypto.ts";
+import { encryptCredential } from "../../../src/crypto/credentials.ts";
 import type { TokenStore } from "./store.ts";
 
 export const TOKEN_URL = "https://www.tiendanube.com/apps/authorize/token";
@@ -29,7 +29,7 @@ export async function handleCallback(req: Request, deps: OAuthDeps): Promise<Res
     if (!res.ok) throw new Error("exchange");
     const data = (await res.json()) as { access_token?: string; user_id?: string | number };
     if (!data.access_token || data.user_id === undefined) throw new Error("exchange");
-    await deps.store.save(String(data.user_id), await encrypt(data.access_token, deps.encKey));
+    await deps.store.save(String(data.user_id), await encryptCredential(data.access_token, deps.encKey));
   } catch {
     return html(502, "No pudimos conectar", "Tiendanube no completó la conexión. Probá de nuevo en unos minutos.");
   }

@@ -1,0 +1,6 @@
+# Ejemplo sin valores. Variables del Worker, cargadas con `wrangler secret put`, nunca acá:
+#   SUPABASE_URL, SUPABASE_SERVICE_KEY, ALLOWED_ORIGIN
+# ALLOWED_ORIGIN es el único origen que recibe Access-Control-Allow-Origin (el dominio del panel).
+name = "risvian-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
