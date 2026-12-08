@@ -70,12 +70,43 @@ export function isUnauthorized(state: Load<unknown>): boolean {
   return state.status === "error" && state.kind === "no-autorizado";
 }
 
+// ---------- barra lateral: fija, y la persona elige si se ve (se recuerda entre visitas) ----------
+
+export const SIDEBAR_KEY = "risvian.sidebar";
+type Prefs = Pick<Storage, "getItem" | "setItem">;
+
+export function readSidebarHidden(storage: Prefs | null): boolean {
+  try {
+    return storage?.getItem(SIDEBAR_KEY) === "oculto";
+  } catch {
+    return false;
+  }
+}
+
+export function saveSidebarHidden(storage: Prefs | null, hidden: boolean): void {
+  try {
+    storage?.setItem(SIDEBAR_KEY, hidden ? "oculto" : "visible");
+  } catch {
+    // Sin almacenamiento (modo privado estricto): la preferencia dura lo que la pestaña.
+  }
+}
+
+function browserPrefs(): Prefs | null {
+  try {
+    return typeof window !== "undefined" && window.localStorage ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface AppConfig {
   /** `VITE_API_URL`. Sin ella el panel usa el fixture sintético. */
   apiUrl?: string;
   /** Dónde queda el token de acceso: `sessionStorage` en el navegador. */
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
   fetch?: typeof fetch;
+  /** Dónde se recuerda si la barra lateral está oculta: `localStorage` en el navegador. */
+  prefs?: Prefs | null;
 }
 
 /** Con API y sin token muestra la pantalla de acceso; un 401 borra el token y vuelve a ella. */
@@ -105,6 +136,8 @@ export function App({ config }: { config: AppConfig }) {
     <Panel
       key={token ?? "fixture"}
       provider={provider}
+      demo={mode === "fixture"}
+      prefs={config.prefs === undefined ? browserPrefs() : config.prefs}
       onUnauthorized={() => {
         clearToken(config.storage);
         setAccessError("rechazado");
@@ -114,7 +147,25 @@ export function App({ config }: { config: AppConfig }) {
   );
 }
 
-function Panel({ provider, onUnauthorized }: { provider: DataProvider; onUnauthorized: () => void }) {
+function Panel({
+  provider,
+  onUnauthorized,
+  demo,
+  prefs,
+}: {
+  provider: DataProvider;
+  onUnauthorized: () => void;
+  demo: boolean;
+  prefs: Prefs | null;
+}) {
+  const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(prefs));
+  const setHidden = useCallback(
+    (hidden: boolean) => {
+      setSidebarHidden(hidden);
+      saveSidebarHidden(prefs, hidden);
+    },
+    [prefs],
+  );
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [period, setPeriod] = useState<PeriodState>({ id: "semana", range: PERIODS.semana.range });
   const [decisions, setDecisions] = useState<Decisions>({});
@@ -153,7 +204,7 @@ function Panel({ provider, onUnauthorized }: { provider: DataProvider; onUnautho
   const pendingCount = ready ? pending(ready.actions).length : null;
 
   return (
-    <div className="shell">
+    <div className="shell" data-sidebar={sidebarHidden ? "oculto" : "visible"}>
       <a className="skip-link" href="#contenido">Saltar al contenido</a>
       <Sidebar
         route={route}
@@ -163,6 +214,8 @@ function Panel({ provider, onUnauthorized }: { provider: DataProvider; onUnautho
         activeAlerts={ready ? activeAlerts(ready).length : null}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
+        onHide={() => setHidden(true)}
+        demo={demo}
       />
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
       <div className="main-col">
@@ -172,6 +225,8 @@ function Panel({ provider, onUnauthorized }: { provider: DataProvider; onUnautho
           periodLabel={periodLabel(period)}
           pendingCount={pendingCount}
           onMenu={() => setMenuOpen(true)}
+          sidebarHidden={sidebarHidden}
+          onShowSidebar={() => setHidden(false)}
         />
         <main id="contenido" className="main" tabIndex={-1}>
           <div className="container">

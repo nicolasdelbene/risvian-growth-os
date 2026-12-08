@@ -27,6 +27,10 @@
     "scrollWidth": 1280,
     "viewport": 1280
   },
+  "api-resumen-menu-oculto-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
   "api-acceso-375": {
     "scrollWidth": 375,
     "viewport": 375
@@ -52,6 +56,10 @@
     "viewport": 375
   },
   "api-bandeja-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "api-resumen-menu-oculto-375": {
     "scrollWidth": 375,
     "viewport": 375
   }

@@ -342,6 +342,12 @@
 **Por qué**: el repo es público y el chequeo de la spec 012 prohíbe valores de `.env` versionados.
 **La invalidaría**: que el repo pase a ser privado y convenga fijar las URLs en `[vars]`.
 
+## 2026-12-08 · [panel] La barra lateral queda fija y en escritorio la persona la oculta o la muestra; la elección se recuerda
+
+**Qué se decide**: la barra lateral es `position: fixed` (no se mueve con el scroll). En escritorio (más de 1024 px) tiene un botón "Ocultar menú" arriba a la derecha y, oculta, el encabezado muestra "Mostrar menú" en su lugar; el contenido ocupa todo el ancho. La elección se guarda en `localStorage` (`risvian.sidebar`) y sobrevive a recargas; sin almacenamiento disponible queda visible. Bajo 1024 px sigue el menú desplegable de siempre y la preferencia no lo afecta. Oculta del todo, sin riel de íconos. La nota "Datos de ejemplo: nada de lo que ves es real" de la barra solo aparece con el fixture.
+**Por qué**: pedido de la persona durante la spec 010 ("el menú de la izquierda debe estar fijo y se debe poder ocultar y desocultar a gusto"). Un riel de íconos agrega un tercer estado que nadie pidió; la nota de ejemplo era falsa con datos reales.
+**La invalidaría**: que se pida un estado intermedio (solo íconos) o que la preferencia tenga que viajar entre dispositivos.
+
 ## 2026-12-08 · [analista-ads] Los umbrales por defecto de las reglas v1 son 10, 1, 1,5, 2, 25%, 30% y 3
 
 **Qué se decide**: `DEFAULT_THRESHOLDS` en `src/agents/ads-analyst/rules.ts`: `minSpend` 10 · `minSpendCpaMultiple` 1 · `cpaMultiple` 1,5 · `minPurchasesForBest` 2 · `lowSpendSharePct` 25 · `dropPct` 30 · `minPreviousPurchases` 3. Cada uno se cambia por `params.thresholds`.
