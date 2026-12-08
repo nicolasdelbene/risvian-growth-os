@@ -51,14 +51,14 @@ s001_c8() {
 }
 
 s001_c9() {
-  local t good=1
-  [ -f db/schema.sql ] || { ko S001-C9; ev "falta db/schema.sql"; return; }
+  local t good=1 sql=db/migrations/0001_init.sql # spec 005: las migraciones reemplazan a db/schema.sql
+  [ -f "$sql" ] || { ko S001-C9; ev "falta $sql"; return; }
   for t in brands orders ad_days alerts; do
-    grep -qiE "create table $t " db/schema.sql || { good=0; ev "falta la tabla $t"; }
-    grep -qiE "alter table $t enable row level security" db/schema.sql || { good=0; ev "falta RLS en $t"; }
+    grep -qiE "create table $t " "$sql" || { good=0; ev "falta la tabla $t"; }
+    grep -qiE "alter table $t enable row level security" "$sql" || { good=0; ev "falta RLS en $t"; }
   done
   for t in orders ad_days alerts; do
-    awk -v t="$t" 'tolower($0) ~ "create table "t" " {f=1} f && /brand_id/ {found=1} f && /^\);/ {exit} END {exit !found}' db/schema.sql || { good=0; ev "falta brand_id en $t"; }
+    awk -v t="$t" 'tolower($0) ~ "create table "t" " {f=1} f && /brand_id/ {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta brand_id en $t"; }
   done
   if [ "$good" = 1 ]; then ok S001-C9; ev "4 tablas, brand_id y RLS"; else ko S001-C9; fi
 }
@@ -108,6 +108,101 @@ s002_test S002-C6 src/delivery/daily.test.ts 1 'sin --send'
 s002_test S002-C7 src/delivery/notifier.test.ts 1 'texto null'
 s002_test S002-C8 src/delivery/secrets.test.ts 3
 s002_c9
+
+# ---- Spec 005 · persistencia de datos por marca ----
+
+s005_c1() {
+  local out
+  if out=$($NODE --test src/repo/*.test.ts src/sync.test.ts 2>&1); then ok S005-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S005-C1; ev "$out"; fi
+}
+
+s005_c6() {
+  local sql=db/migrations/0001_init.sql t good=1 n
+  [ -f "$sql" ] || { ko S005-C6; ev "falta $sql"; return; }
+  for t in brands orders ad_days alerts sync_runs; do
+    grep -qiE "^create table $t " "$sql" || { good=0; ev "falta la tabla $t"; }
+    grep -qiE "^alter table $t enable row level security;" "$sql" || { good=0; ev "falta RLS en $t"; }
+    n=$(grep -ciE "^create policy [a-z_]+ on $t\$" "$sql")
+    [ "$n" = 1 ] || { good=0; ev "$t tiene $n políticas, se esperaba 1"; }
+    awk -v t="$t" 'tolower($0) ~ "^create table "t" " {f=1} f && /brand_id/ {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta brand_id en $t"; }
+  done
+  [ ! -e db/schema.sql ] || { good=0; ev "db/schema.sql debería estar eliminado"; }
+  if [ "$good" = 1 ]; then ok S005-C6; ev "5 tablas con brand_id, RLS y una política cada una"; else ko S005-C6; fi
+}
+
+s005_c7() {
+  local hits bad=0 vals val files
+  files=$(git ls-files 2>/dev/null | grep -v '^evals/run.sh$')
+  hits=$(printf '%s\n' "$files" | xargs grep -lE 'EAA[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|[a-z0-9]{20}\.supabase\.co' 2>/dev/null)
+  if [ -n "$hits" ]; then bad=1; ev "patrón de clave o proyecto real en: $hits"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if printf '%s\n' "$files" | xargs grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en archivos versionados"; fi
+    done <<< "$vals"
+  fi
+  if [ "$bad" = 0 ]; then ok S005-C7; ev "ningún archivo versionado contiene patrones de clave ni valores de .env"; else ko S005-C7; fi
+}
+
+s005_c1
+s002_test S005-C2 src/repo/memory.test.ts 1 'upsert dos veces'
+s002_test S005-C3 src/repo/memory.test.ts 1 'nunca lee filas'
+s002_test S005-C4 src/repo/supabase.test.ts 4
+s002_test S005-C5 src/sync.test.ts 3
+s005_c6
+s005_c7
+
+# ---- Spec 006 · informe semanal con IA ----
+
+s006_c1() {
+  local out
+  if out=$($NODE --test src/llm/*.test.ts src/report/*.test.ts 2>&1); then ok S006-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S006-C1; ev "$out"; fi
+}
+
+s006_c2() {
+  local n
+  n=$(find evals/cases/weekly -name '*.json' | wc -l | tr -d ' ')
+  if [ "$n" != 6 ]; then ko S006-C2; ev "hay $n casos en evals/cases/weekly, se esperan 6"; return; fi
+  s002_test S006-C2 src/report/facts.test.ts 7 'caso |casos sintéticos'
+}
+
+# Además de los tests del cliente: ningún nombre de modelo escrito en el código (llega por LLM_MODEL).
+s006_c6() {
+  local hits
+  hits=$(grep -rnE '"claude-[a-z0-9]|claude-(opus|sonnet|haiku|fable)' src scripts 2>/dev/null)
+  if [ -n "$hits" ]; then ko S006-C6; ev "nombre de modelo en el código: $hits"; return; fi
+  s002_test S006-C6 src/llm/claude.test.ts 5
+}
+
+s006_c8() {
+  local files hits vals val bad=0 f
+  files=$(git ls-files --cached --others --exclude-standard | grep -vE '^\.env$')
+  hits=$(printf '%s\n' "$files" | xargs grep -lE 'sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}' 2>/dev/null)
+  if [ -n "$hits" ]; then bad=1; ev "patrón de clave en: $hits"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if printf '%s\n' "$files" | xargs grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en un archivo versionado"; fi
+    done <<< "$vals"
+  fi
+  grep -qE '^(ANTHROPIC_API_KEY|LLM_MODEL)=$' .env.example || { bad=1; ev ".env.example no trae ANTHROPIC_API_KEY/LLM_MODEL vacías"; }
+  [ "$(grep -cE '^(ANTHROPIC_API_KEY|LLM_MODEL)=$' .env.example)" = 2 ] || { bad=1; ev ".env.example debe traer las 2 variables del LLM vacías"; }
+  for f in evals/cases/weekly/*.json; do
+    grep -qE '"synthetic": true' "$f" || { bad=1; ev "$f no se declara sintético"; }
+  done
+  if [ "$bad" = 0 ]; then ok S006-C8; ev "sin claves ni valores de .env en archivos versionados; casos declarados sintéticos"; else ko S006-C8; fi
+}
+
+s006_c1
+s006_c2
+s002_test S006-C3 src/report/verify.test.ts 4 '^verify (acepta|rechaza)'
+s002_test S006-C4 src/report/weekly.test.ts 2 '^weekly con IA (que inventa un número dos veces|correcta)'
+s002_test S006-C5 src/report/weekly.test.ts 1 '^prompt:'
+s006_c6
+s002_test S006-C7 src/report/template.test.ts 6 '^plantilla '
+s006_c8
 
 # ---- Spec 007 · conexión de Meta por botón y renovación del token ----
 
