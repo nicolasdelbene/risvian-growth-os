@@ -1,0 +1,52 @@
+{
+  "synthetic": true,
+  "description": "Una sola campaña con compras: no hay con qué comparar su costo por compra (reglas 2 y 3 no aplican) y la semana previa tiene menos de 3 compras.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [],
+    "adDays": [
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-uni-701",
+        "campaignName": "Única campaña",
+        "spend": 3500,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-uni-701",
+        "campaignName": "Única campaña",
+        "spend": 3500,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-16",
+        "campaignId": "cmp-uni-701",
+        "campaignName": "Única campaña",
+        "spend": 3500,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-17",
+        "campaignId": "cmp-uni-701",
+        "campaignName": "Única campaña",
+        "spend": 3500,
+        "purchases": 1,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "adDays": 0,
+      "orders": 0
+    },
+    "findings": []
+  }
+}

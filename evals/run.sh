@@ -477,5 +477,75 @@ s002_test S009-C7 workers/daily/src/daily.test.ts 1 '^C7 '
 s009_c8
 s009_c9
 
+# ---- Spec 014 · agente Analista de Ads ----
+
+s014_c1() {
+  local out
+  if out=$($NODE --test src/agents/ src/repo/recommendations.test.ts 2>&1); then ok S014-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S014-C1; ev "$out"; fi
+}
+
+s014_c2() {
+  local n
+  n=$(find evals/cases/ads-analyst -name '*.json' | wc -l | tr -d ' ')
+  if [ "$n" != 8 ]; then ko S014-C2; ev "hay $n casos en evals/cases/ads-analyst, se esperan 8"; return; fi
+  s002_test S014-C2 src/agents/ads-analyst/ads-analyst.test.ts 9 '^C2 '
+}
+
+# Ningún fetch en el código del agente (más estricto que "ningún método distinto de GET") y ningún
+# método de escritura escrito en src/agents/; además el test que espía fetch en los 8 casos.
+s014_c7() {
+  local hits
+  [ -d src/agents ] || { ko S014-C7; ev "falta src/agents/"; return; }
+  hits=$(grep -rnE '\bfetch[[:space:]]*\(|XMLHttpRequest|graph\.facebook\.com' src/agents --include='*.ts' | grep -vE '\.test\.ts:' || true)
+  hits="$hits$(grep -rniE "method[[:space:]]*:[[:space:]]*[\"'\`](POST|PUT|PATCH|DELETE)" src/agents --include='*.ts' || true)"
+  if [ -n "$hits" ]; then ko S014-C7; ev "llamada de red o método de escritura en src/agents/: $hits"; return; fi
+  s002_test S014-C7 src/agents/ads-analyst/ads-analyst.test.ts 1 '^C7 '
+}
+
+s014_c8() {
+  local sql=db/migrations/0006_recommendations.sql good=1 c
+  [ -f "$sql" ] || { ko S014-C8; ev "falta $sql"; return; }
+  grep -qiE '^create table recommendations \(' "$sql" || { good=0; ev "falta la tabla recommendations"; }
+  awk 'tolower($0) ~ "^create table recommendations " {f=1} f && /^  brand_id uuid not null references brands/ {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta brand_id en recommendations"; }
+  for c in id agent rule subject title body priority status evidence window_start window_end created_at; do
+    awk -v c="$c" 'tolower($0) ~ "^create table recommendations " {f=1} f && $1 == c {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta la columna $c"; }
+  done
+  grep -qE '^  evidence jsonb not null' "$sql" || { good=0; ev "evidence no es jsonb not null"; }
+  grep -qiE '^  unique \(brand_id, rule, window_start, subject\)' "$sql" || { good=0; ev "falta la clave única (brand_id, rule, window_start, subject)"; }
+  grep -qiE '^alter table recommendations enable row level security;' "$sql" || { good=0; ev "falta RLS"; }
+  [ "$(grep -ciE '^create policy [a-z_]+ on recommendations$' "$sql")" = 1 ] || { good=0; ev "recommendations debe tener exactamente una política"; }
+  grep -qE "brand_id = \(auth\.jwt\(\) ->> 'brand_id'\)::uuid" "$sql" || { good=0; ev "la política no filtra por brand_id"; }
+  if [ "$good" = 1 ]; then ok S014-C8; ev "recommendations con brand_id, columnas de la spec, clave única de idempotencia, RLS y una política por marca"; else ko S014-C8; fi
+}
+
+s014_c9() {
+  local files hits vals val bad=0 f
+  files=$(git ls-files --cached --others --exclude-standard | grep -vE '^\.env$')
+  hits=$(printf '%s\n' "$files" | xargs grep -lE 'sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|[a-z0-9]{20}\.supabase\.co' 2>/dev/null | grep -v '^evals/run.sh$')
+  if [ -n "$hits" ]; then bad=1; ev "patrón de clave o proyecto real en: $hits"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if printf '%s\n' "$files" | xargs grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en un archivo versionado"; fi
+    done <<< "$vals"
+  fi
+  for f in evals/cases/ads-analyst/*.json; do
+    grep -qE '"synthetic": true' "$f" || { bad=1; ev "$f no se declara sintético"; }
+  done
+  grep -qE '^(SUPABASE_URL|SUPABASE_SERVICE_KEY|BRAND_ID)=$' .env.example || { bad=1; ev ".env.example no trae las variables de --save vacías"; }
+  if [ "$bad" = 0 ]; then ok S014-C9; ev "sin claves ni valores de .env en archivos versionados; los 8 casos se declaran sintéticos"; else ko S014-C9; fi
+}
+
+s014_c1
+s014_c2
+s002_test S014-C3 src/agents/ads-analyst/ads-analyst.test.ts 1 '^C3 '
+s002_test S014-C4 src/agents/ads-analyst/ads-analyst.test.ts 2 '^C4 '
+s002_test S014-C5 src/agents/ads-analyst/ads-analyst.test.ts 1 '^C5 '
+s002_test S014-C6 src/repo/recommendations.test.ts 2 '^C6 '
+s014_c7
+s014_c8
+s014_c9
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

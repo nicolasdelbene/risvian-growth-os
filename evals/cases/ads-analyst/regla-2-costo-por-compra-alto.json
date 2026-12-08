@@ -1,0 +1,134 @@
+{
+  "synthetic": true,
+  "description": "Regla 2: una de tres campañas paga cada compra más de 1,5 veces lo que paga la cuenta.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [],
+    "adDays": [
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-ret-201",
+        "campaignName": "Retargeting",
+        "spend": 2000,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-ret-201",
+        "campaignName": "Retargeting",
+        "spend": 2000,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-25",
+        "campaignId": "cmp-ret-201",
+        "campaignName": "Retargeting",
+        "spend": 2000,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-cat-202",
+        "campaignName": "Catálogo",
+        "spend": 3000,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-cat-202",
+        "campaignName": "Catálogo",
+        "spend": 3000,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-vid-203",
+        "campaignName": "Video marca",
+        "spend": 4000,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-vid-203",
+        "campaignName": "Video marca",
+        "spend": 4000,
+        "purchases": 1,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "adDays": 0,
+      "orders": 0
+    },
+    "findings": [
+      {
+        "rule": "cpa-above-account",
+        "subject": "cmp-vid-203",
+        "subjectName": "Video marca",
+        "evidence": [
+          {
+            "label": "Costo por compra de «Video marca»",
+            "value": 4000,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Costo por compra de la cuenta",
+            "value": 1666.67,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Costo por compra de «Video marca» frente al de la cuenta",
+            "value": 2.4,
+            "unit": "x",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Gasto de «Video marca»",
+            "value": 8000,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Compras de «Video marca»",
+            "value": 2,
+            "unit": "compras",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

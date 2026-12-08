@@ -214,3 +214,63 @@
 **Qué se decide**: la migración 0002 agrega `active boolean not null default false` y `notify jsonb not null default '{}'`. El cifrado es AES-256-GCM, `base64(iv || cifrado)` como en `workers/tiendanube`, con `CRED_ENC_KEY`.
 **Por qué**: una marca no entra al proceso diario hasta que la persona la activa con sus destinos cargados. La spec nombra `CRED_ENC_KEY`; unificarla con `TOKEN_ENC_KEY` (004) y `TOKEN_KEY` (007) queda abierto. ❓ Cierra la persona.
 **La invalidaría**: que se unifique el almacenamiento de tokens de 004 y 007 en `brand_credentials`.
+
+## 2026-12-08 · [analista-ads] Los umbrales por defecto de las reglas v1 son 10, 1, 1,5, 2, 25%, 30% y 3
+
+**Qué se decide**: `DEFAULT_THRESHOLDS` en `src/agents/ads-analyst/rules.ts`: `minSpend` 10 · `minSpendCpaMultiple` 1 · `cpaMultiple` 1,5 · `minPurchasesForBest` 2 · `lowSpendSharePct` 25 · `dropPct` 30 · `minPreviousPurchases` 3. Cada uno se cambia por `params.thresholds`.
+**Por qué**: 1,5 y 30% los fija la spec. `minSpend` 10 es el mismo mínimo de la alerta diaria (`src/delivery/daily.ts`). Los otros no los fija nadie; se eligieron para que una campaña chica o una semana con pocas compras no dispare una recomendación por ruido. ❓ Calibrarlos con datos reales de Nikita lo cierra la persona.
+**La invalidaría**: que la revisión con datos reales muestre recomendaciones que la persona descarta por ruido, o que falten las que esperaba.
+
+## 2026-12-08 · [analista-ads] Gasto sin compras exige llegar al costo de una compra de la cuenta
+
+**Qué se decide**: la regla 1 marca una campaña con 0 compras si su gasto en la ventana es mayor o igual a `max(minSpend, minSpendCpaMultiple × costo por compra de la cuenta)`. Sin compras en la cuenta, el mínimo es solo `minSpend`.
+**Por qué**: 10 en pesos no distingue una prueba chica de una fuga; haber gastado lo que cuesta una compra promedio sin vender es la señal que la persona puede leer y no depende de la moneda.
+**La invalidaría**: que la persona quiera ver toda campaña sin compras, sin importar cuánto gastó.
+
+## 2026-12-08 · [analista-ads] Gasto bajo es 25% o menos del gasto de la cuenta, y mejor costo por compra exige 2 compras y ganarle a la cuenta
+
+**Qué se decide**: la regla 3 elige, entre las campañas con al menos `minPurchasesForBest` compras, la de menor costo por compra (empate: más compras, luego id). Da hallazgo si ese costo es menor al de la cuenta y su participación en el gasto es `<= lowSpendSharePct`. Las reglas 2 y 3 exigen dos o más campañas con gasto y costo por compra de la cuenta no nulo.
+**Por qué**: la spec no define "gasto bajo"; una participación es comparable entre cuentas de cualquier tamaño. Con una sola compra el costo por compra es azar. Con una sola campaña su costo es el de la cuenta y no hay con qué comparar.
+**La invalidaría**: que la persona defina "gasto bajo" como un monto o contra el presupuesto diario.
+
+## 2026-12-08 · [analista-ads] La caída de compras usa las compras atribuidas de Meta y suma los pedidos de Tiendanube como contexto
+
+**Qué se decide**: la regla 4 compara compras atribuidas de toda la cuenta contra el período anterior de igual largo (`previousRange`). Hallazgo si el anterior tiene `>= minPreviousPurchases` y la caída es estrictamente mayor a `dropPct`. La evidencia suma pedidos cobrados de Tiendanube en las dos ventanas solo si hay algún pedido en ellas. Sujeto: `account`.
+**Por qué**: es el agente de anuncios; sus compras son las de Meta. Los pedidos de la tienda dejan ver si cayó todo o solo lo atribuido. Con 0 pedidos en las dos ventanas lo más probable es que Tiendanube no se haya leído, y un "0" sería falso.
+**La invalidaría**: que la persona quiera la caída medida sobre pedidos cobrados de la tienda.
+
+## 2026-12-08 · [analista-ads] La evidencia es `{label, value, unit, source, window}` y el texto puede usar los números de su valor escrito, su etiqueta y su ventana
+
+**Qué se decide**: `value` es el número calculado (plata y costo con 2 decimales, porcentaje con 1, veces con 2). `unit` es el código de moneda, `compras`, `pedidos`, `%` o `x`. `window` es `{from, to}`. La etiqueta nombra la campaña (`Gasto de «X»`). El texto se escribe en formato es-AR (`$ 6.000`, `17%`, `2,40 veces`, `23/11 al 29/11`) y `inventedNumbers` lo compara contra esos mismos strings. Los umbrales nunca son evidencia: no vienen de Meta ni de Tiendanube.
+**Por qué**: la misma forma que la evidencia del panel (decisión del 2026-12-08 sobre la evidencia del fixture). Poner el nombre de la campaña en la etiqueta permite nombres con números ("Black Friday 2026") sin romper "todo número del texto está en la evidencia".
+**La invalidaría**: que el panel necesite la evidencia en otra forma o el texto en otro formato numérico.
+
+## 2026-12-08 · [analista-ads] La IA redacta y prioriza todas las recomendaciones en una sola respuesta JSON que se acepta o se descarta entera
+
+**Qué se decide**: un `complete` por corrida con todos los hallazgos (ids locales `r1..rn`); respuesta `{"recomendaciones":[{id,titulo,cuerpo,prioridad}]}`. Se rechaza si no es JSON, falta o sobra un id, un cuerpo pasa 80 palabras, un número no está en la evidencia de su recomendación o las prioridades no son 1 a n. Un reintento con el motivo; después, plantilla para todas, con la prioridad en el orden de las reglas: (1) por gasto, (4), (2) por veces sobre la cuenta, (3). Sin hallazgos no se llama a la IA.
+**Por qué**: priorizar exige ver todos los hallazgos juntos. Mezclar textos de IA y de plantilla dejaría prioridades sin explicar. El orden de plantilla pone primero la plata que hoy no vuelve.
+**La invalidaría**: que con muchas campañas una sola respuesta pase el límite de tokens o falle seguido por una sola recomendación.
+
+## 2026-12-08 · [analista-ads] Las filas incompletas se descartan y se cuentan, nunca se completan
+
+**Qué se decide**: una fila de anuncios sin fecha `YYYY-MM-DD`, sin `campaignId` o con gasto o compras no numéricos, negativos o (compras) no enteros se descarta; un pedido sin `createdAt` o `status` también. `Analysis.ignored` dice cuántas, y `scripts/analyze-ads.ts` lo imprime.
+**Por qué**: completar un gasto o una compra faltante inventa un número que después aparece como evidencia. Contarlas deja ver a la persona que hubo datos rotos.
+**La invalidaría**: que un conector entregue filas parciales a propósito (por ejemplo, gasto del día en curso sin compras todavía).
+
+## 2026-12-08 · [persistencia] La recomendación guarda `subject` y la primera escritura gana
+
+**Qué se decide**: `recommendations` suma la columna `subject` (id de campaña o `account`), que la spec no lista, con `unique (brand_id, rule, window_start, subject)`. El id es `<rule>:<window_start>:<subject>`. Supabase guarda con `resolution=ignore-duplicates`; memoria no pisa una clave existente.
+**Por qué**: la clave de idempotencia de la spec nombra el sujeto, y sin columna no hay restricción única. Con `merge-duplicates` una segunda corrida devolvería a `proposed` una recomendación que la persona ya aprobó o rechazó.
+**La invalidaría**: que se quiera actualizar el texto de una recomendación todavía `proposed` en una corrida nueva de la misma ventana.
+
+## 2026-12-08 · [evals] S014-C7 prohíbe cualquier `fetch` en `src/agents/`, no solo los que no son GET
+
+**Qué se decide**: el chequeo falla con cualquier `fetch(`, `XMLHttpRequest`, `graph.facebook.com` o método `POST|PUT|PATCH|DELETE` en `src/agents/` fuera de los tests, y además corre el test que espía `globalThis.fetch` en los 8 casos.
+**Por qué**: el agente recibe los datos ya leídos y no necesita red; un `fetch` GET sería además una segunda vía de lectura de Meta fuera de los conectores. Un grep de "método distinto de GET" no ve un `fetch` cuyo método llega en una variable.
+**La invalidaría**: que un agente necesite leer algo por su cuenta; esa lectura iría a un conector.
+
+## 2026-12-08 · [analista-ads] La migración del agente es la 0006 y `scripts/analyze-ads.ts` analiza los últimos 7 días completos
+
+**Qué se decide**: el archivo se llama `0006_recommendations.sql` como pide la spec, aunque no existen 0003 a 0005. El script lee la misma ventana que `scripts/weekly.ts` (7 días completos y los 7 previos), usa IA solo si están `ANTHROPIC_API_KEY` y `LLM_MODEL`, y con `--save` exige `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` y `BRAND_ID`, sumadas vacías a `.env.example`.
+**Por qué**: la spec 011 ya reserva `0004_brand_members.sql`, así que los números siguen a las specs y no al orden de merge; 0003 y 0005 quedan sin dueño conocido (🔍). Sin credenciales del modelo la spec pide plantilla, no un error.
+**La invalidaría**: que la herramienta de migraciones exija números contiguos.

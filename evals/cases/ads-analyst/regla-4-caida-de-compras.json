@@ -1,0 +1,241 @@
+{
+  "synthetic": true,
+  "description": "Regla 4: las compras atribuidas caen 50% contra la semana previa; la tienda también cae.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [
+      {
+        "id": "ord-4-00",
+        "createdAt": "2026-11-23T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-01",
+        "createdAt": "2026-11-24T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-02",
+        "createdAt": "2026-11-25T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-03",
+        "createdAt": "2026-11-26T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-09",
+        "createdAt": "2026-11-24T12:00:00Z",
+        "status": "cancelled",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-10",
+        "createdAt": "2026-11-16T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-11",
+        "createdAt": "2026-11-17T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-12",
+        "createdAt": "2026-11-18T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-13",
+        "createdAt": "2026-11-19T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-14",
+        "createdAt": "2026-11-20T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-15",
+        "createdAt": "2026-11-21T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-16",
+        "createdAt": "2026-11-22T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-17",
+        "createdAt": "2026-11-16T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-4-18",
+        "createdAt": "2026-11-17T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      }
+    ],
+    "adDays": [
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-inv-401",
+        "campaignName": "Colección invierno",
+        "spend": 2500,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-inv-401",
+        "campaignName": "Colección invierno",
+        "spend": 2500,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-acc-402",
+        "campaignName": "Accesorios",
+        "spend": 2500,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-acc-402",
+        "campaignName": "Accesorios",
+        "spend": 2500,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-16",
+        "campaignId": "cmp-inv-401",
+        "campaignName": "Colección invierno",
+        "spend": 2500,
+        "purchases": 3,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-17",
+        "campaignId": "cmp-inv-401",
+        "campaignName": "Colección invierno",
+        "spend": 2500,
+        "purchases": 3,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-16",
+        "campaignId": "cmp-acc-402",
+        "campaignName": "Accesorios",
+        "spend": 2500,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-17",
+        "campaignId": "cmp-acc-402",
+        "campaignName": "Accesorios",
+        "spend": 2500,
+        "purchases": 2,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "adDays": 0,
+      "orders": 0
+    },
+    "findings": [
+      {
+        "rule": "purchases-drop",
+        "subject": "account",
+        "subjectName": "la cuenta",
+        "evidence": [
+          {
+            "label": "Compras atribuidas a anuncios",
+            "value": 5,
+            "unit": "compras",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Compras atribuidas a anuncios, período anterior",
+            "value": 10,
+            "unit": "compras",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-16",
+              "to": "2026-11-22"
+            }
+          },
+          {
+            "label": "Variación de compras atribuidas",
+            "value": -50,
+            "unit": "%",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Pedidos cobrados en la tienda",
+            "value": 4,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Pedidos cobrados en la tienda, período anterior",
+            "value": 9,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-16",
+              "to": "2026-11-22"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

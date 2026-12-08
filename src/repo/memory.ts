@@ -1,5 +1,5 @@
 import type { AdDay, Order } from "../types.ts";
-import type { AlertRecord, Repository, SyncRun } from "./repository.ts";
+import type { AlertRecord, RecommendationRecord, Repository, SyncRun } from "./repository.ts";
 
 // Claves naturales iguales a las de la migración: (brand, id), (brand, fecha, campaña).
 export function memoryRepository(): Repository {
@@ -7,6 +7,7 @@ export function memoryRepository(): Repository {
   const adDays = new Map<string, AdDay>();
   const alerts = new Map<string, AlertRecord>();
   const runs = new Map<string, SyncRun>();
+  const recs = new Map<string, RecommendationRecord>();
   const of = <T>(m: Map<string, T>, brandId: string): T[] =>
     [...m.entries()].filter(([k]) => k.startsWith(`${brandId}\u0000`)).map(([, v]) => structuredClone(v));
 
@@ -34,6 +35,16 @@ export function memoryRepository(): Repository {
     },
     async listSyncRuns(brandId) {
       return of(runs, brandId);
+    },
+    // Misma clave única que la migración 0006; la fila existente no se pisa (conserva su estado).
+    async saveRecommendations(brandId, rows) {
+      for (const r of rows) {
+        const key = `${brandId}\u0000${r.rule}\u0000${r.windowStart}\u0000${r.subject}`;
+        if (!recs.has(key)) recs.set(key, structuredClone(r));
+      }
+    },
+    async listRecommendations(brandId) {
+      return of(recs, brandId);
     },
   };
 }
