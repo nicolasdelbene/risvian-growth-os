@@ -2,6 +2,21 @@ import { supabaseRepository } from "../../../src/repo/supabase.ts";
 import { supabaseDirectory } from "./directory.ts";
 import { supabaseSentStore } from "./store.ts";
 import { runAllBrands, type RunDeps } from "./run.ts";
+import { runWeeklyForAllBrands, type WeeklyDeps } from "./weekly.ts";
+import { claudeFromEnv } from "../../../src/llm/claude.ts";
+
+/** Crons de `wrangler.toml`. Cloudflare dispara un evento por expresión con `event.cron` igual a la cadena. */
+export const DAILY_CRON = "0 11 * * *";
+export const WEEKLY_CRON = "0 11 * * MON";
+
+export type Job = "daily" | "weekly" | null;
+
+/** Qué corrida toca según `event.cron`. Una expresión desconocida no corre nada. */
+export function pickJob(cron: string | undefined): Job {
+  if (cron === DAILY_CRON) return "daily";
+  if (cron === WEEKLY_CRON) return "weekly";
+  return null;
+}
 
 /** Variables del Worker. Los secretos se cargan con `wrangler secret put`; ver wrangler.toml. */
 export interface Env {
@@ -11,6 +26,9 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
+  ANTHROPIC_API_KEY?: string;
+  LLM_MODEL?: string;
+  LLM_MAX_TOKENS?: string;
 }
 
 interface ExecutionContext {
@@ -30,6 +48,28 @@ export function depsFromEnv(env: Env, f: typeof fetch, log: (line: string) => vo
   };
 }
 
+/** Sin `ANTHROPIC_API_KEY` o `LLM_MODEL` no hay cliente: el informe sale de la plantilla. */
+export function weeklyDepsFromEnv(env: Env, f: typeof fetch, log: (line: string) => void): WeeklyDeps {
+  const { directory, repo, key, channels } = depsFromEnv(env, f, log);
+  const llm = env.ANTHROPIC_API_KEY && env.LLM_MODEL ? claudeFromEnv(env as unknown as Record<string, string | undefined>, f) : null;
+  return { directory, repo, key, channels, fetch: f, llm, secrets: [env.ANTHROPIC_API_KEY ?? ""], log };
+}
+
+/** Despacha el evento programado a la corrida que le toca. */
+export async function runScheduled(
+  cron: string | undefined,
+  env: Env,
+  f: typeof fetch,
+  log: (line: string) => void,
+  run = { daily: runAllBrands, weekly: runWeeklyForAllBrands },
+): Promise<Job> {
+  const job = pickJob(cron);
+  if (job === "daily") await run.daily(depsFromEnv(env, f, log));
+  else if (job === "weekly") await run.weekly(weeklyDepsFromEnv(env, f, log));
+  else log(`cron sin corrida asignada: ${cron ?? "(vacío)"}`);
+  return job;
+}
+
 /** `GET /health`: sin datos de marcas ni de configuración. Todo lo demás, 404. */
 export function handleRequest(req: Request): Response {
   const url = new URL(req.url);
@@ -45,8 +85,8 @@ export default {
   async fetch(req: Request): Promise<Response> {
     return handleRequest(req);
   },
-  async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(event: { cron?: string }, env: Env, ctx: ExecutionContext): Promise<void> {
     const f: typeof fetch = (input, init) => fetch(input, init);
-    ctx.waitUntil(runAllBrands(depsFromEnv(env, f, (line) => console.log(line))));
+    ctx.waitUntil(runScheduled(event.cron, env, f, (line) => console.log(line)));
   },
 };

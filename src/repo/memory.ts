@@ -1,5 +1,5 @@
 import type { AdDay, Order } from "../types.ts";
-import type { AlertRecord, Repository, SyncRun } from "./repository.ts";
+import type { AlertRecord, ReportRecord, Repository, SyncRun } from "./repository.ts";
 
 // Claves naturales iguales a las de la migración: (brand, id), (brand, fecha, campaña).
 export function memoryRepository(): Repository {
@@ -7,6 +7,7 @@ export function memoryRepository(): Repository {
   const adDays = new Map<string, AdDay>();
   const alerts = new Map<string, AlertRecord>();
   const runs = new Map<string, SyncRun>();
+  const reports = new Map<string, ReportRecord>();
   const of = <T>(m: Map<string, T>, brandId: string): T[] =>
     [...m.entries()].filter(([k]) => k.startsWith(`${brandId}\u0000`)).map(([, v]) => structuredClone(v));
 
@@ -34,6 +35,12 @@ export function memoryRepository(): Repository {
     },
     async listSyncRuns(brandId) {
       return of(runs, brandId);
+    },
+    async saveReport(brandId, report) {
+      reports.set(`${brandId}\u0000${report.weekStart}`, structuredClone(report));
+    },
+    async listReports(brandId) {
+      return of(reports, brandId).sort((a, b) => a.weekStart.localeCompare(b.weekStart));
     },
   };
 }

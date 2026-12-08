@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memoryRepository } from "../../../src/repo/memory.ts";
-import { decryptCredential, encryptCredential, loadBrandCredentials } from "./credentials.ts";
+import { decryptCredential, encryptCredential } from "../../../src/crypto/credentials.ts";
+import { loadBrandCredentials } from "./credentials.ts";
 import { memoryDirectory, type ActiveBrand, type CredentialRow } from "./directory.ts";
 import { memorySentStores } from "./store.ts";
 import { runAllBrands, type RunDeps } from "./run.ts";

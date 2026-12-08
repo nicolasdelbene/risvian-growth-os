@@ -27,6 +27,8 @@ flowchart TD
   DR --> AL
   DR --> AD
   DR --> BS
+  CRONW[cron lunes 11:00 UTC] --> WR
+  WR --> BS
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
@@ -44,6 +46,8 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 |---|---|
 | Tipos normalizados (`Order`, `AdDay`) | `src/types.ts` |
 | Conectores (parte pura `normalize*`, parte de red `fetch*`) | `src/connectors/tiendanube.ts`, `src/connectors/meta.ts` |
+| Error de conector (`HttpError` con `code`/`subcode` de Meta; `isAuthError`: 401, 403 o 400 con código 190) | `src/connectors/http.ts`, `docs/research/2026-12-08-meta-error-190.md` |
+| Cifrado AES-256-GCM de credenciales, único en el repo (clave por parámetro; descifra base64 de iv más cifrado y `<iv>.<cifrado>`) | `src/crypto/credentials.ts` |
 | Métricas (`marketingEfficiency`, `cpa`, `salesByDay`) | `src/metrics.ts` |
 | Alerta gasto sin compras (`detect`) | `src/alerts/spend-without-purchases.ts` |
 | Texto de la alerta (`renderAlert`) | `src/render.ts` |
@@ -63,7 +67,7 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 | Casos sintéticos del informe semanal (entrada y `weeklyFacts` esperado) | `evals/cases/weekly/*.json` |
 | Variables de canales y del LLM (vacías) | `.env.example` |
 | Migración Postgres (5 tablas, `brand_id`, RLS; no aplicada a ninguna base) | `db/migrations/0001_init.sql` |
-| Contrato `Repository` (todo método lleva `brandId`) | `src/repo/repository.ts` |
+| Contrato `Repository` (todo método lleva `brandId`; incluye `saveReport`/`listReports` de `reports`) | `src/repo/repository.ts` |
 | Implementaciones: memoria (tests) y Supabase por PostgREST con `fetch` inyectado | `src/repo/memory.ts`, `src/repo/supabase.ts` |
 | Sincronización de una marca (`syncBrand`: conectores, guardado, `sync_runs`) | `src/sync.ts` |
 | Tests (`node:test`, junto al código) | `src/**/*.test.ts` |
@@ -79,7 +83,7 @@ Funciones puras `Request` -> `Response` para un Cloudflare Worker; `fetch`, alma
 | `state` firmado con HMAC, vence a los 10 minutos | `workers/meta/src/state.ts` |
 | Canje de código y extensión del token (Graph `v27.0`) | `workers/meta/src/meta-api.ts` |
 | Renovación (`refreshIfDue`, ventana de 10 días, `needsReconnect`) | `workers/meta/src/refresh.ts` |
-| AES-GCM y `TokenStore`/`memoryStore` (propios hasta unificar con la spec 004) | `workers/meta/src/crypto.ts`, `workers/meta/src/store.ts` |
+| `TokenStore` y `memoryStore`; el cifrado es el módulo común `src/crypto/credentials.ts` (formato `<iv>.<cifrado>`) | `workers/meta/src/store.ts` |
 | Configuración de ejemplo sin valores | `workers/meta/wrangler.toml` |
 | Fuentes de Meta y puntos abiertos | `docs/research/2026-12-08-meta-oauth.md` |
 
@@ -92,26 +96,32 @@ Runtime: Node con `--experimental-strip-types`, sin dependencias. Los agentes fu
 Canales: se activan los que tengan sus variables completas (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`; `RESEND_API_KEY` + `EMAIL_FROM` + `EMAIL_TO`), Telegram primero. Sin `--send` no se llama a ningún canal.
 
 IA: `ANTHROPIC_API_KEY` + `LLM_MODEL` (opcional `LLM_MAX_TOKENS`). El modelo nunca está escrito en el código. La IA recibe solo `formatFacts(weeklyFacts(...))`; si la IA no responde o su texto no pasa `verify` dos veces, el informe sale de `templateReport`.
-## Proceso diario (`workers/daily/`)
+## Proceso diario y semanal (`workers/daily/`)
 
-Cloudflare Worker con tarea programada (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados y entrega el aviso por los canales de `brands.notify`. Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
+Cloudflare Worker con dos crons: `0 11 * * *` (diario) y `0 11 * * MON` (semanal; en Cloudflare el `1` es domingo). `scheduled` pasa `event.cron` a `runScheduled`, que elige con `pickJob`; un cron desconocido solo deja una línea en el log.
+
+Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados y entrega el aviso por los canales de `brands.notify`. Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
 
 | Pieza | Ruta |
 |---|---|
 | Orquestación por marca (`runAllBrands`, `redact`) | `workers/daily/src/run.ts` |
-| Cifrado AES-GCM (`encryptCredential`, `decryptCredential`) y `loadBrandCredentials` | `workers/daily/src/credentials.ts` |
+| `loadBrandCredentials` (descifra con el módulo común `src/crypto/credentials.ts`) | `workers/daily/src/credentials.ts` |
 | Lecturas de servicio que cruzan marcas (`BrandDirectory`: marcas activas, credenciales, estado) | `workers/daily/src/directory.ts` |
 | `supabaseSentStore` sobre `sent_alerts` (hash SHA-256 con Web Crypto) | `workers/daily/src/store.ts` |
 | Canales por marca (`buildNotifiers`) y texto de reconexión (`reconnectText`) | `workers/daily/src/notify.ts` |
 | PostgREST mínimo compartido | `workers/daily/src/rest.ts` |
-| `scheduled` y `GET /health` | `workers/daily/src/index.ts` |
+| `scheduled`, despacho por cron (`pickJob`, `runScheduled`) y `GET /health` | `workers/daily/src/index.ts` |
+| Informe semanal por marca (`runWeeklyForAllBrands`, `previousWeek`) | `workers/daily/src/weekly.ts` |
+| Migración: `reports` (una fila por `brand_id` y `week_start`, RLS por marca) | `db/migrations/0005_reports.sql` |
 | Carga de credenciales desde `.env` (`seedBrandCredentials`) y su envoltorio | `workers/daily/src/seed.ts`, `scripts/seed-brand-credentials.ts` |
 | Migración: `brand_credentials`, `sent_alerts`, `brands.active`, `brands.notify` | `db/migrations/0002_credentials_and_sent.sql` |
 | Configuración de ejemplo sin valores | `workers/daily/wrangler.toml` |
 
+Semanal (lunes 11:00 UTC): para cada marca activa, la semana lunes a domingo anterior en UTC, clave `week_start` (el lunes). Si `reports` ya tiene la fila `skipped` o con `sent_at`, no hace nada; si está guardada sin `sent_at`, reenvía ese texto. Si no hay fila: `syncBrand` propio (el domingo se completa en la corrida diaria de la misma hora), `weeklyFacts` sobre lo guardado; ventas cobradas y gasto en cero dejan `status = 'skipped'` sin envío; si no, `weeklyReport` con `claudeFromEnv` (o `templateReport` sin `ANTHROPIC_API_KEY`/`LLM_MODEL`), guarda `status = 'generated'`, `source` `ai`/`template`, `facts` = `WeeklyFacts` sin formato, y entrega con `deliver`; `sent_at` es el estado de enviado (no usa `sent_alerts`). Una marca con sincronización fallida queda `error` en el resultado, el log y `sync_runs`, sin informe. Migración 0005 sin aplicar.
+
 Error de autorización: los conectores lanzan `HttpError` con el estado (`src/connectors/http.ts`); 401 y 403 marcan la credencial `needs_reconnect` y mandan un aviso de reconexión por día. `sync_runs` queda `error` igual.
 
-`brands.notify`: `{"telegram": {"chatId": "..."}, "email": {"to": "..."}}`. Claves de canal en el Worker: `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`. Base y cifrado: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `CRED_ENC_KEY` (32 bytes en base64).
+`brands.notify`: `{"telegram": {"chatId": "..."}, "email": {"to": "..."}}`. Claves de canal en el Worker: `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`. Base y cifrado: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `CRED_ENC_KEY` (32 bytes en base64). Modelo del informe semanal: `ANTHROPIC_API_KEY` (secreto), `LLM_MODEL` (variable), `LLM_MAX_TOKENS` opcional.
 
 `SentStore` acepta métodos síncronos o asíncronos; `deliver` los espera y, si el registro del envío falla, no prueba el canal de respaldo.
 
@@ -123,7 +133,7 @@ Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin depend
 
 | Pieza | Ruta |
 |---|---|
-| Cifrado AES-GCM y firma HMAC-SHA256 | `workers/tiendanube/src/crypto.ts` |
+| Firma HMAC-SHA256 (el cifrado es el módulo común `src/crypto/credentials.ts`) | `workers/tiendanube/src/crypto.ts` |
 | `TokenStore` y `memoryStore()` (luego Supabase) | `workers/tiendanube/src/store.ts` |
 | `GET /oauth/tiendanube/callback` | `workers/tiendanube/src/oauth.ts` |
 | `POST /webhooks/tiendanube/{store-redact,customers-redact,customers-data-request}` | `workers/tiendanube/src/webhooks.ts` |

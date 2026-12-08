@@ -2,7 +2,10 @@
 
 ```mermaid
 flowchart TD
-  CR[cron 11:00 UTC] --> LB[marcas activas]
+  EV[evento programado] --> PJ{pickJob: event.cron}
+  PJ -- semanal --> WK[runWeeklyForAllBrands, capacidad weekly-report]
+  PJ -- otro --> NADA[log, no corre nada]
+  PJ -- diario --> LB[marcas activas]
   LB --> CRED{credenciales completas y descifradas?}
   CRED -- no --> ERR[sync_runs error, sigue la próxima marca]
   CRED -- si --> SY[syncBrand: Tiendanube y Meta]
@@ -85,9 +88,17 @@ Evals: S009-C8
 - THEN RLS sin política no devuelve filas
 
 ### Requirement: El Worker declara el cron sin secretos
-`workers/daily/wrangler.toml` SHALL declarar `crons = ["0 11 * * *"]` y SHALL nombrar los secretos solo en comentarios, sin valores.
-Evals: S009-C9
+`workers/daily/wrangler.toml` SHALL declarar `crons = ["0 11 * * *", "0 11 * * MON"]` y SHALL nombrar los secretos solo en comentarios, sin valores.
+Evals: S009-C9, S013-C7
 
 #### Scenario: Lectura del archivo
 - WHEN se revisa `wrangler.toml`
-- THEN el cron está declarado AND ninguna variable trae valor
+- THEN el cron diario y el semanal están declarados AND ninguna variable trae valor
+
+### Requirement: El evento programado elige la corrida por su cron
+`pickJob` SHALL devolver `daily` para `0 11 * * *`, `weekly` para `0 11 * * MON` y nada para cualquier otra expresión, y `runScheduled` SHALL correr solo la corrida elegida.
+Evals: S013-C7
+
+#### Scenario: Lunes a las 11:00 UTC
+- WHEN llegan los dos eventos del lunes, uno con cada cron
+- THEN el diario corre `runAllBrands` AND el semanal corre `runWeeklyForAllBrands` AND un cron desconocido solo deja una línea en el log

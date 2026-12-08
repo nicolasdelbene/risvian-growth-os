@@ -461,12 +461,13 @@ s009_c8() {
 s009_c9() {
   local good=1 f=workers/daily/wrangler.toml
   [ -f "$f" ] || { ko S009-C9; ev "falta $f"; return; }
-  grep -qE '^crons[[:space:]]*=[[:space:]]*\["0 11 \* \* \*"\]' "$f" || { good=0; ev "no declara el cron de las 11:00 UTC"; }
+  # Spec 013 suma el cron semanal al mismo arreglo: se exige que el diario siga declarado.
+  grep -qE '^crons[[:space:]]*=[[:space:]]*\[(.*, *)?"0 11 \* \* \*"(, *.*)?\]' "$f" || { good=0; ev "no declara el cron de las 11:00 UTC"; }
   grep -qE '^\[triggers\]' "$f" || { good=0; ev "falta [triggers]"; }
   grep -iE '^[[:space:]]*[A-Za-z_]*(SECRET|TOKEN|KEY|PASSWORD)[A-Za-z_]*[[:space:]]*=' "$f" && { good=0; ev "asigna un secreto"; }
   grep -E 'EAA[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|sb_secret_|=[[:space:]]*"[A-Za-z0-9+/=_-]{24,}"' "$f" && { good=0; ev "valor con forma de secreto"; }
   grep -E '=[[:space:]]*"[^"]+"' "$f" | grep -vE '^(name|main|compatibility_date)[[:space:]]*=' | grep -q . && { good=0; ev "una variable trae valor"; }
-  if [ "$good" = 1 ]; then ok S009-C9; ev "$f declara crons = [\"0 11 * * *\"] y ninguna variable trae valor"; else ko S009-C9; fi
+  if [ "$good" = 1 ]; then ok S009-C9; ev "$f declara el cron \"0 11 * * *\" y ninguna variable trae valor"; else ko S009-C9; fi
 }
 
 s009_c1
@@ -548,6 +549,79 @@ s010_c7
 s008_vitest S010-C8 src/data/apiProvider.test.tsx "apiProvider con fetch falso: datos válidos, 401 a la pantalla de acceso, falla de red con reintento, fixture sin VITE_API_URL"
 s002_test S010-C9 "$S010_TEST" 1 '^C9 '
 
+# ---- Spec 015 · endurecimiento de conectores ----
+
+s015_c1() {
+  local out
+  if out=$($NODE --test 'src/**/*.test.ts' 'workers/**/*.test.ts' 2>&1); then ok S015-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S015-C1; ev "$out"; fi
+}
+
+s015_c4() {
+  local hits
+  hits=$(grep -rnE 'AES-GCM|subtle\.(encrypt|decrypt)' --include='*.ts' --include='*.js' --include='*.tsx' src workers scripts web 2>/dev/null | grep -v '^src/crypto/' | grep -v '/node_modules/')
+  if [ -z "$hits" ] && [ -f src/crypto/credentials.ts ]; then ok S015-C4; ev "AES-GCM solo en src/crypto/credentials.ts"; else ko S015-C4; ev "${hits:-falta src/crypto/credentials.ts}"; fi
+}
+
+s015_c6() {
+  local bad=0 hits val vals
+  hits=$(git ls-files | grep -v '^evals/run.sh$' | xargs grep -lE 'EAA[A-Za-z0-9]{20,}' 2>/dev/null)
+  if [ -n "$hits" ]; then bad=1; ev "patrón EAA en: $hits"; fi
+  if git ls-files --error-unmatch .env >/dev/null 2>&1; then bad=1; ev ".env está versionado"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if git ls-files -z | xargs -0 grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en archivos versionados"; fi
+    done <<< "$vals"
+  fi
+  if [ "$bad" = 0 ]; then ok S015-C6; ev "ningún archivo versionado trae el patrón EAA ni valores de .env"; else ko S015-C6; fi
+}
+
+s015_c1
+s002_test S015-C2 src/connectors/http.test.ts 1 '^C2 '
+s002_test S015-C3 src/crypto/credentials.test.ts 1 '^C3 '
+s015_c4
+s002_test S015-C5 src/connectors/tiendanube.test.ts 1 '^C5 '
+s015_c6
+
+# ---- Spec 013 · informe semanal programado ----
+
+s013_c1() {
+  local out
+  if out=$($NODE --test workers/daily/src/weekly.test.ts src/repo/reports.test.ts 2>&1); then ok S013-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S013-C1; ev "$out"; fi
+}
+
+s013_c7() {
+  local good=1 f=workers/daily/wrangler.toml
+  grep -qE '^crons[[:space:]]*=[[:space:]]*\["0 11 \* \* \*", "0 11 \* \* MON"\]' "$f" || { good=0; ev "$f no declara el cron diario y el semanal (lunes 11:00 UTC)"; }
+  grep -qF 'export const WEEKLY_CRON = "0 11 * * MON";' workers/daily/src/index.ts || { good=0; ev "WEEKLY_CRON no coincide con wrangler.toml"; }
+  if [ "$good" = 1 ]; then s002_test S013-C7 workers/daily/src/weekly.test.ts 1 '^W7 '; else ko S013-C7; fi
+}
+
+s013_c8() {
+  local sql=db/migrations/0005_reports.sql good=1 c
+  [ -f "$sql" ] || { ko S013-C8; ev "falta $sql"; return; }
+  grep -qiE '^create table reports \(' "$sql" || { good=0; ev "falta la tabla reports"; }
+  awk 'tolower($0) ~ /^create table reports / {f=1} f && /^  brand_id uuid not null references brands/ {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta brand_id en reports"; }
+  for c in week_start body source facts created_at sent_at; do
+    awk -v c="$c" 'tolower($0) ~ /^create table reports / {f=1} f && $1 == c {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta la columna $c"; }
+  done
+  grep -qiE 'primary key \(brand_id, week_start\)' "$sql" || { good=0; ev "falta la clave (brand_id, week_start)"; }
+  grep -qiE "^alter table reports enable row level security;" "$sql" || { good=0; ev "falta RLS en reports"; }
+  [ "$(grep -ciE '^create policy [a-z_]+ on reports$' "$sql")" = 1 ] || { good=0; ev "reports debe tener una política por marca"; }
+  if [ "$good" = 1 ]; then ok S013-C8; ev "reports con brand_id, clave (brand_id, week_start), RLS y una política"; else ko S013-C8; fi
+}
+
+s013_c1
+s002_test S013-C2 workers/daily/src/weekly.test.ts 1 '^W2 '
+s002_test S013-C3 workers/daily/src/weekly.test.ts 2 '^W3 '
+s002_test S013-C4 workers/daily/src/weekly.test.ts 1 '^W4 '
+s002_test S013-C5 workers/daily/src/weekly.test.ts 1 '^W5 '
+s002_test S013-C6 workers/daily/src/weekly.test.ts 1 '^W6 '
+s013_c7
+s013_c8
+s002_test S013-C9 workers/daily/src/weekly.test.ts 1 '^W9 '
+
 # ---- Spec 012 · despliegue en Cloudflare (todo estático: sin credenciales ni llamadas a Cloudflare) ----
 
 S012_WORKERS="api daily tiendanube meta"
@@ -572,7 +646,7 @@ s012_c1() {
 # C2: cron del proceso diario y directorio de assets del panel.
 s012_c2() {
   local bad=0
-  grep -qE '^crons = \["[^"]+"\]' workers/daily/wrangler.toml || { bad=1; ev "daily sin cron"; }
+  grep -qE '^crons = \["[^"]+"(, "[^"]+")*\]' workers/daily/wrangler.toml || { bad=1; ev "daily sin cron"; }
   grep -qE '^directory = "\./dist"' web/wrangler.toml || { bad=1; ev "web/wrangler.toml sin assets directory ./dist"; }
   grep -qE '^dist$' web/.gitignore || { bad=1; ev "dist no queda ignorado"; }
   grep -qxF '.wrangler/' .gitignore || { bad=1; ev ".wrangler/ no está en el .gitignore"; }
@@ -615,7 +689,7 @@ s012_c5() {
     decl=$(grep -E '^#( +|.*: *)[A-Z][A-Z_]+' "workers/$w/wrangler.toml" | grep -oE '\b[A-Z][A-Z0-9]+(_[A-Z0-9]+)+\b' | grep -E 'SECRET|TOKEN|KEY' | grep -vE '^(SUPABASE_URL)$' | sort -u)
     for name in $decl; do grep -qE "^\| $w \| $name \|" docs/deploy.md || { bad=1; ev "$w: $name declarado en wrangler.toml y ausente del manual"; }; done
   done
-  [ "$n" -ge 11 ] || { bad=1; ev "el manual lista $n secretos (esperados 11)"; }
+  [ "$n" -ge 12 ] || { bad=1; ev "el manual lista $n secretos (esperados 12)"; }
   if [ "$bad" = 0 ]; then ok S012-C5; ev "$n secretos del manual cruzados con wrangler.toml/código"; else ko S012-C5; fi
 }
 

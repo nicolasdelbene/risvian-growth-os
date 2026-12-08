@@ -37,6 +37,7 @@ Se cargan una vez por Worker, con `wrangler secret put <NOMBRE> --config <archiv
 | daily | CRED_ENC_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`); la misma con la que se cifran las credenciales de las marcas |
 | daily | TELEGRAM_BOT_TOKEN | @BotFather en Telegram |
 | daily | RESEND_API_KEY | panel de Resend, API Keys |
+| daily | ANTHROPIC_API_KEY | consola de Anthropic, API Keys (informe semanal con IA; sin ella usa la plantilla) |
 | tiendanube | TN_CLIENT_ID | portal de socios de Tiendanube, datos de la app |
 | tiendanube | TN_CLIENT_SECRET | portal de socios de Tiendanube, datos de la app |
 | tiendanube | TOKEN_ENC_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`) |
