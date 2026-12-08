@@ -1,0 +1,150 @@
+import type { AdDay, Order } from "../types.ts";
+import type { AlertRecord, Repository, SyncRun } from "./repository.ts";
+
+const PAGE = 1000;
+const CHUNK = 500;
+
+type Row = Record<string, unknown>;
+
+// PostgREST directo, sin librería. Los errores son genéricos: nunca llevan la clave ni la respuesta.
+export function supabaseRepository(opts: { url: string; key: string; fetch: typeof fetch }): Repository {
+  const base = `${opts.url.replace(/\/+$/, "")}/rest/v1`;
+  const headers = (extra: Record<string, string> = {}) => ({
+    apikey: opts.key,
+    Authorization: `Bearer ${opts.key}`,
+    ...extra,
+  });
+
+  async function call(table: string, url: string, init: RequestInit): Promise<Response> {
+    let res: Response;
+    try {
+      res = await opts.fetch(url, init);
+    } catch {
+      throw new Error(`Supabase no respondió (${table})`);
+    }
+    if (!res.ok) throw new Error(`Supabase respondió ${res.status} (${table})`);
+    return res;
+  }
+
+  async function upsert(table: string, conflict: string, rows: Row[]): Promise<void> {
+    for (let i = 0; i < rows.length; i += CHUNK) {
+      await call(table, `${base}/${table}?on_conflict=${conflict}`, {
+        method: "POST",
+        headers: headers({
+          "Content-Type": "application/json",
+          Prefer: "resolution=merge-duplicates,return=minimal",
+        }),
+        body: JSON.stringify(rows.slice(i, i + CHUNK)),
+      });
+    }
+  }
+
+  async function list(table: string, brandId: string, orderBy: string): Promise<Row[]> {
+    const out: Row[] = [];
+    for (let offset = 0; ; offset += PAGE) {
+      const url =
+        `${base}/${table}?brand_id=eq.${encodeURIComponent(brandId)}&select=*` +
+        `&order=${orderBy}&limit=${PAGE}&offset=${offset}`;
+      const res = await call(table, url, { method: "GET", headers: headers() });
+      const page = (await res.json()) as Row[];
+      out.push(...page);
+      if (page.length < PAGE) break;
+    }
+    return out;
+  }
+
+  return {
+    upsertOrders: (brandId, rows) =>
+      upsert(
+        "orders",
+        "brand_id,id",
+        rows.map((o) => ({
+          brand_id: brandId,
+          id: o.id,
+          created_at: o.createdAt,
+          status: o.status,
+          total: o.total,
+          currency: o.currency,
+        })),
+      ),
+    upsertAdDays: (brandId, rows) =>
+      upsert(
+        "ad_days",
+        "brand_id,date,campaign_id",
+        rows.map((d) => ({
+          brand_id: brandId,
+          date: d.date,
+          campaign_id: d.campaignId,
+          campaign_name: d.campaignName,
+          spend: d.spend,
+          purchases: d.purchases,
+          currency: d.currency,
+        })),
+      ),
+    saveAlerts: (brandId, rows) =>
+      upsert(
+        "alerts",
+        "brand_id,id",
+        rows.map((a) => ({ brand_id: brandId, id: a.id, kind: a.kind, body: a.body, created_at: a.createdAt })),
+      ),
+    recordSync: (brandId, r) =>
+      upsert("sync_runs", "brand_id,id", [
+        {
+          brand_id: brandId,
+          id: r.id,
+          started_at: r.startedAt,
+          finished_at: r.finishedAt,
+          status: r.status,
+          orders: r.orders,
+          ad_days: r.adDays,
+          error: r.error ?? null,
+        },
+      ]),
+    async listOrders(brandId) {
+      return (await list("orders", brandId, "created_at,id")).map(
+        (r): Order => ({
+          id: String(r.id),
+          createdAt: String(r.created_at),
+          status: r.status as Order["status"],
+          total: Number(r.total),
+          currency: String(r.currency),
+        }),
+      );
+    },
+    async listAdDays(brandId) {
+      return (await list("ad_days", brandId, "date,campaign_id")).map(
+        (r): AdDay => ({
+          date: String(r.date),
+          campaignId: String(r.campaign_id),
+          campaignName: String(r.campaign_name),
+          spend: Number(r.spend),
+          purchases: Number(r.purchases),
+          currency: String(r.currency),
+        }),
+      );
+    },
+    async listAlerts(brandId) {
+      return (await list("alerts", brandId, "created_at,id")).map(
+        (r): AlertRecord => ({
+          id: String(r.id),
+          kind: String(r.kind),
+          body: String(r.body),
+          createdAt: String(r.created_at),
+        }),
+      );
+    },
+    async listSyncRuns(brandId) {
+      return (await list("sync_runs", brandId, "started_at,id")).map(
+        (r): SyncRun => ({
+          id: String(r.id),
+          startedAt: String(r.started_at),
+          finishedAt: String(r.finished_at),
+          status: r.status as SyncRun["status"],
+          orders: Number(r.orders),
+          adDays: Number(r.ad_days),
+          ...(r.error ? { error: String(r.error) } : {}),
+        }),
+      );
+    },
+  };
+}

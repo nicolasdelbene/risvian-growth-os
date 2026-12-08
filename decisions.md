@@ -22,3 +22,21 @@
 **Qué se decide**: `runDaily` recibe `fetch`, el cargador de datos, el store y el log por parámetro; el script le pasa los reales.
 **Por qué**: el criterio "sin `--send` no llama a ningún canal" solo se puede probar sin red si la corrida es inyectable; el script no lo permite.
 **La invalidaría**: que la corrida pase a un runtime que no sea un script de Node.
+
+## 2026-12-08 · [persistencia] Las claves naturales de las tablas son (brand_id, id) y (brand_id, date, campaign_id); las alertas y corridas traen su id
+
+**Qué se decide**: `orders`, `alerts` y `sync_runs` usan `(brand_id, id)` con `id` text; `ad_days` usa `(brand_id, date, campaign_id)`. El `upsert` de PostgREST usa esas columnas en `on_conflict`.
+**Por qué**: la spec exige upsert por clave natural sin fijarla; el id de Tiendanube es único solo dentro de una tienda, así que `brand_id` va en la clave. Alertas y corridas reciben el id de quien las crea (la corrida usa su hora de inicio), así reintentar no duplica.
+**La invalidaría**: que dos marcas compartan una misma tienda de Tiendanube o que haya que guardar varias alertas del mismo tipo el mismo instante.
+
+## 2026-12-08 · [persistencia] `syncBrand` tolera cada conector por separado y guarda solo el nombre de la fuente que falló
+
+**Qué se decide**: si falla un conector, el otro igual se guarda, la corrida queda `error` con `falló la lectura de <fuente>` y `syncBrand` no lanza. `Repository` suma `listSyncRuns` a los siete métodos de la spec.
+**Por qué**: el criterio pide registrar la corrida también ante falla; el mensaje original de un fetch puede arrastrar URLs o tokens, y `listSyncRuns` es lo único que permite probar la corrida sin tocar la base.
+**La invalidaría**: necesitar el detalle técnico del fallo en la base, lo que exigiría un campo aparte con sanitizado.
+
+## 2026-12-08 · [persistencia] `db/schema.sql` se elimina y S001-C9 pasa a leer la migración
+
+**Qué se decide**: el chequeo S001-C9 apunta a `db/migrations/0001_init.sql`; sigue exigiendo las cuatro tablas originales con `brand_id` y RLS.
+**Por qué**: la spec 005 manda reemplazar y eliminar `db/schema.sql`; sin cambiar la ruta, el eval existente fallaría por un archivo que ya no debe existir.
+**La invalidaría**: volver a tener un borrador de esquema fuera de las migraciones.
