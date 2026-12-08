@@ -1,0 +1,13 @@
+# Ejemplo sin valores. Los secretos se cargan con `wrangler secret put`, nunca acá:
+#   META_APP_SECRET, STATE_SECRET, TOKEN_KEY
+name = "risvian-meta"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+META_APP_ID = ""
+REDIRECT_URI = ""
+
+[triggers]
+# Renovación diaria de tokens (refreshIfDue).
+crons = ["0 6 * * *"]
