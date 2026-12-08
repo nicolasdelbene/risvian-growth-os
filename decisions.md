@@ -82,3 +82,15 @@
 **Qué se decide**: el chequeo S001-C9 apunta a `db/migrations/0001_init.sql`; sigue exigiendo las cuatro tablas originales con `brand_id` y RLS.
 **Por qué**: la spec 005 manda reemplazar y eliminar `db/schema.sql`; sin cambiar la ruta, el eval existente fallaría por un archivo que ya no debe existir.
 **La invalidaría**: volver a tener un borrador de esquema fuera de las migraciones.
+
+## 2026-12-08 · [meta] El `state` de OAuth es `<payload>.<HMAC-SHA256>` con marca, nonce y vencimiento de 10 minutos
+
+**Qué se decide**: `signState` firma un payload JSON `{b, e, n}` en base64url con HMAC-SHA256; `verifyState` devuelve la marca o `null`, y `brand` debe cumplir `^[a-z0-9_-]{1,64}$`.
+**Por qué**: la spec exige un `state` firmado y vencible sin fijar el formato; sin estado en servidor el Worker no necesita almacenamiento para validarlo y la marca viaja protegida.
+**La invalidaría**: necesitar que el `state` sea de un solo uso (requeriría almacenamiento de nonces).
+
+## 2026-12-08 · [meta] La renovación vuelve a llamar a `fb_exchange_token` con el token largo vigente
+
+**Qué se decide**: `refreshIfDue` extiende con el mismo canje que usa el callback, sobre el token ya largo; si falla, marca `needsReconnect`.
+**Por qué**: la spec exige renovar sin fijar el mecanismo y las fuentes de Meta no confirman que esto alargue un token ya largo (queda abierto en `docs/research/2026-12-08-meta-oauth.md`).
+**La invalidaría**: una prueba real donde Meta devuelva el mismo vencimiento.

@@ -13,6 +13,8 @@ flowchart TD
   WR --> AD
   DC --> BS[brand-data-store]
   BS --> PG[(Postgres Supabase)]
+  BTN[botón conectar] --> MC[meta-connection]
+  MC --> META
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
@@ -53,6 +55,25 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 | Implementaciones: memoria (tests) y Supabase por PostgREST con `fetch` inyectado | `src/repo/memory.ts`, `src/repo/supabase.ts` |
 | Sincronización de una marca (`syncBrand`: conectores, guardado, `sync_runs`) | `src/sync.ts` |
 | Tests (`node:test`, junto al código) | `src/**/*.test.ts` |
+
+## Conexión de Meta (`workers/meta/`)
+
+Funciones puras `Request` -> `Response` para un Cloudflare Worker; `fetch`, almacenamiento y reloj se inyectan. Sin despliegue, sin base real.
+
+| Pieza | Ruta |
+|---|---|
+| Enrutador (`route`) | `workers/meta/src/index.ts` |
+| `start` y `callback` (OAuth) | `workers/meta/src/oauth.ts` |
+| `state` firmado con HMAC, vence a los 10 minutos | `workers/meta/src/state.ts` |
+| Canje de código y extensión del token (Graph `v27.0`) | `workers/meta/src/meta-api.ts` |
+| Renovación (`refreshIfDue`, ventana de 10 días, `needsReconnect`) | `workers/meta/src/refresh.ts` |
+| AES-GCM y `TokenStore`/`memoryStore` (propios hasta unificar con la spec 004) | `workers/meta/src/crypto.ts`, `workers/meta/src/store.ts` |
+| Configuración de ejemplo sin valores | `workers/meta/wrangler.toml` |
+| Fuentes de Meta y puntos abiertos | `docs/research/2026-12-08-meta-oauth.md` |
+
+Secretos del Worker (`META_APP_SECRET`, `STATE_SECRET`, `TOKEN_KEY`): solo como secretos de Wrangler. Tests: `node --experimental-strip-types --test workers/meta/`.
+
+## Runtime
 
 Runtime: Node con `--experimental-strip-types`, sin dependencias. Los agentes futuros leen solo los tipos normalizados.
 
