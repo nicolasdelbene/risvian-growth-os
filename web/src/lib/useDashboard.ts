@@ -4,8 +4,14 @@ import type { DataProvider } from "../data/provider.ts";
 
 export type Load<T> =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; message: string; kind?: string }
   | { status: "ready"; data: T };
+
+/** El estado de error de una carga fallida; conserva el `kind` de los errores del API. */
+export function toLoadError(e: unknown): Load<never> {
+  const kind = e instanceof Error && "kind" in e && typeof e.kind === "string" ? e.kind : undefined;
+  return { status: "error", message: e instanceof Error ? e.message : "Error desconocido", ...(kind ? { kind } : {}) };
+}
 
 export function useDashboard(
   provider: DataProvider,
@@ -21,9 +27,7 @@ export function useDashboard(
     provider
       .load(brandId, range)
       .then((data) => alive && setState({ status: "ready", data }))
-      .catch((e: unknown) =>
-        alive && setState({ status: "error", message: e instanceof Error ? e.message : "Error desconocido" }),
-      );
+      .catch((e: unknown) => alive && setState(toLoadError(e)));
     return () => {
       alive = false;
     };

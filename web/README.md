@@ -1,6 +1,6 @@
 # web · panel de la marca
 
-Panel tipo dashboard: Prioridad de la semana, módulos, agentes, bandeja de aprobaciones, Resumen, Alertas e Historial. Vite + React + TypeScript. Datos sintéticos desde un fixture; sin backend.
+Panel tipo dashboard: Prioridad de la semana, módulos, agentes, bandeja de aprobaciones, Resumen, Alertas e Historial. Vite + React + TypeScript. Sin `VITE_API_URL`, datos sintéticos desde un fixture; con `VITE_API_URL`, datos de la marca desde el API (`workers/api/`) con su token de acceso.
 
 ## Correrlo
 
@@ -21,6 +21,15 @@ npm test           # vitest
 - Las tipografías (Outfit, Inter, JetBrains Mono) se cargan desde Google Fonts en `index.html`; sin red cae a las fuentes del sistema.
 - `src/data/series.ts`: la serie sintética y sus agregados por rango. Hace de API; las pantallas nunca lo importan.
 - La bandeja no ejecuta nada: las decisiones viven en memoria y se pierden al recargar.
+
+## Con el API
+
+```
+node --experimental-strip-types ../workers/api/scripts/dev-server.ts 8787 http://localhost:5199   # marca sintética en memoria
+VITE_API_URL=http://localhost:8787 npx vite --port 5199
+```
+
+La pantalla de acceso pide el token; el del servidor local es `demo-token-sintetico-local-0001` (sintético, solo sirve ahí). Capturas del modo API: `node scripts/capture-api.mjs http://localhost:5199/ ../docs/screens`.
 
 ## Capturas
 

@@ -1,3 +1,4 @@
+import { ExampleNote, isExample } from "../components/ExampleNote.tsx";
 import { ActionChip } from "../components/Evidence.tsx";
 import { Icon } from "../components/Icons.tsx";
 import { KpiCard } from "../components/KpiCard.tsx";
@@ -85,8 +86,10 @@ function ModuloNoDisponible({ mod, data }: { mod: ModuleInfo; data: DashboardDat
 function ModuloActivo({ mod, data }: { mod: ModuleInfo; data: DashboardData }) {
   const kpis = mod.id === "paid-growth" ? data.paidGrowth.kpis : data.storeConversion.kpis;
   const actions = data.actions.filter((a) => a.moduleId === mod.id);
+  const block = mod.id === "paid-growth" ? data.paidGrowth : data.storeConversion;
   return (
     <>
+      <ExampleNote what={`${mod.name}`} show={isExample(mod, block, actions)} />
       <section className="reveal" style={{ animationDelay: "80ms" }} aria-label="Indicadores del módulo">
         <div className="kpi-grid kpi-grid-3">
           {kpis.map((k, i) => (

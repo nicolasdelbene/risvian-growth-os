@@ -1,3 +1,4 @@
+import { ExampleNote, isExample } from "../components/ExampleNote.tsx";
 import { useState } from "react";
 import { ActionChip, EvidenceList } from "../components/Evidence.tsx";
 import { Icon } from "../components/Icons.tsx";
@@ -73,6 +74,7 @@ function BandejaReady({
   const shown = data.actions.filter((a) => matches(a, filter));
   return (
     <section className="reveal" style={{ animationDelay: "80ms" }}>
+      <ExampleNote what="Las propuestas de los agentes" show={isExample(data.actions)} />
       <div className="filters" role="group" aria-label="Filtrar propuestas">
         {FILTERS.map((f) => (
           <button key={f.id} type="button" className="filter" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
