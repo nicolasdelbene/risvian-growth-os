@@ -35,7 +35,7 @@ describe("período", () => {
       const b = renderToString(<Screen route={route} state={{ status: "ready", data: mes }} />);
       expect(a, route.name).not.toBe(b);
     }
-    const sales = (d: typeof semana) => formatValue(d.kpis[0].value, "currency").replace(" ", "&nbsp;");
+    const sales = (d: typeof semana) => formatValue(d.kpis[0].value ?? 0, "currency").replace(" ", "&nbsp;");
     const html = renderToString(<Screen route={{ name: "prioridad" }} state={{ status: "ready", data: semana }} />);
     expect(html.replace(/ /g, "&nbsp;")).toContain(sales(semana));
     expect(html.replace(/ /g, "&nbsp;")).not.toContain(sales(mes));

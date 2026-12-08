@@ -6,6 +6,6 @@ import "./styles/app.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <App config={{ apiUrl: import.meta.env.VITE_API_URL, storage: window.sessionStorage }} />
   </StrictMode>,
 );

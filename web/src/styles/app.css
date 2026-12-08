@@ -607,3 +607,35 @@ a { color: inherit; }
   .kpi { min-height: 0; }
   .evidence { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
+
+/* ---------- spec 010: rótulo de ejemplo y pantalla de acceso ---------- */
+.example-note {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: var(--space-3);
+  padding: 12px 16px; border: var(--border) dashed var(--ceniza); border-radius: var(--radius-card);
+  background: var(--niebla); color: var(--humo); font-size: 14.5px;
+}
+.chip-example { background: var(--papel); border-style: dashed; color: var(--tinta); }
+
+.access { min-height: 100vh; display: grid; place-items: center; padding: var(--space-4) var(--space-2); }
+.access-card {
+  width: min(460px, 100%); display: grid; gap: var(--space-2); padding: var(--space-4);
+  background: var(--papel); border: var(--border) solid var(--tinta); border-radius: var(--radius-panel);
+}
+.access-logo { display: inline-flex; padding: 10px 14px; border-radius: var(--radius-sm); background: var(--tinta-calida); justify-self: start; }
+.access-title { font-family: var(--font-display); font-weight: 600; font-size: 30px; line-height: 1.1; letter-spacing: -0.03em; }
+.access-text { color: var(--humo); }
+.access-form { display: grid; gap: 12px; }
+.access-field {
+  height: 56px; padding: 0 22px; border-radius: var(--radius-pill); border: var(--border) solid var(--linea);
+  font: inherit; font-family: var(--font-mono); font-size: 15px; color: var(--tinta); background: var(--papel); min-width: 0; width: 100%;
+}
+.access-field:focus { border-color: var(--tinta); outline: none; }
+.access-field[aria-invalid="true"] { border-color: var(--tinta); }
+.access-error {
+  display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border-radius: var(--radius-sm);
+  background: var(--niebla); border: var(--border) solid var(--tinta); font-size: 14.5px;
+}
+.access-error .state-mark { flex: none; width: 24px; height: 24px; font-size: 14px; margin: 0; }
+.access-form .btn { justify-content: center; }
+.access-foot { font-size: 13px; color: var(--humo); }
+@media (max-width: 640px) { .access-card { padding: var(--space-3) var(--space-2); border-radius: var(--radius-card); } }
