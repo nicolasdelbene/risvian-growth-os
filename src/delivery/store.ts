@@ -2,9 +2,10 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
+// Síncrono (archivo local) o asíncrono (base): `deliver` espera las dos formas.
 export interface SentStore {
-  has(day: string, text: string): boolean;
-  add(day: string, text: string): void;
+  has(day: string, text: string): boolean | Promise<boolean>;
+  add(day: string, text: string): void | Promise<void>;
 }
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");

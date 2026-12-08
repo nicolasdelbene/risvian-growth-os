@@ -49,6 +49,18 @@ test("no reenvía el mismo texto el mismo día y sí al día siguiente", async (
   assert.equal(sent.length, 2);
 });
 
+test("si el registro de enviado falla, el error sube y no prueba otro canal", async () => {
+  const sent: string[] = [];
+  const store: SentStore = {
+    has: async () => false,
+    add: async () => {
+      throw new Error("base caída");
+    },
+  };
+  await assert.rejects(deliver("aviso", [ok("telegram", sent), ok("email", sent)], store, { today: "2026-01-01" }), /base caída/);
+  assert.deepEqual(sent, ["aviso"]);
+});
+
 test("con texto null no envía y no escribe en el store", async () => {
   const sent: string[] = [];
   const store = memStore();
