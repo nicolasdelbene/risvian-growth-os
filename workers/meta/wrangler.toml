@@ -1,12 +1,18 @@
-# Ejemplo sin valores. Los secretos se cargan con `wrangler secret put`, nunca acá:
+# Sin secretos en este archivo. Se cargan con `wrangler secret put <NOMBRE> --config workers/meta/wrangler.toml`:
 #   META_APP_SECRET, STATE_SECRET, TOKEN_KEY
 name = "risvian-meta"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
 [vars]
+# META_APP_ID va con `--var META_APP_ID:<id>` (lo pasa scripts/deploy.sh desde el entorno).
 META_APP_ID = ""
-REDIRECT_URI = ""
+# URL exacta del callback, la misma que se registra en la app de Meta. Configurable.
+REDIRECT_URI = "https://api.risvian.com/oauth/meta/callback"
+
+[[routes]]
+pattern = "api.risvian.com/oauth/meta/*"
+zone_name = "risvian.com"
 
 [triggers]
 # Renovación diaria de tokens (refreshIfDue).
