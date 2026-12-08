@@ -1,4 +1,4 @@
-import { decrypt, encrypt } from "./crypto.ts";
+import { decryptCredential, encryptCredential } from "../../../src/crypto/credentials.ts";
 import { extendToken, type MetaApp } from "./meta-api.ts";
 import type { TokenStore } from "./store.ts";
 
@@ -8,7 +8,7 @@ const DEFAULT_LIFETIME_S = 60 * 24 * 3600;
 export interface RefreshDeps {
   fetch: typeof fetch;
   app: MetaApp;
-  /** Clave AES-GCM en base64. */
+  /** Clave de cifrado en base64. */
   key: string;
 }
 
@@ -18,10 +18,10 @@ export async function refreshIfDue(store: TokenStore, now: number, deps: Refresh
   for (const r of await store.list()) {
     if (r.needsReconnect || r.expiresAt - now >= REFRESH_WINDOW_MS) continue;
     try {
-      const next = await extendToken(deps.fetch, deps.app, await decrypt(deps.key, r.ciphertext));
+      const next = await extendToken(deps.fetch, deps.app, await decryptCredential(r.ciphertext, deps.key));
       await store.put({
         brand: r.brand,
-        ciphertext: await encrypt(deps.key, next.accessToken),
+        ciphertext: await encryptCredential(next.accessToken, deps.key, "dotted"),
         expiresAt: now + (next.expiresIn ?? DEFAULT_LIFETIME_S) * 1000,
         needsReconnect: false,
       });

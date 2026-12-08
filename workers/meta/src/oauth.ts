@@ -1,4 +1,4 @@
-import { encrypt } from "./crypto.ts";
+import { encryptCredential } from "../../../src/crypto/credentials.ts";
 import { DIALOG_URL, exchangeCode, extendToken } from "./meta-api.ts";
 import { signState, verifyState } from "./state.ts";
 import type { TokenStore } from "./store.ts";
@@ -8,7 +8,7 @@ export interface Env {
   META_APP_SECRET: string;
   /** Secreto del HMAC de `state`. */
   STATE_SECRET: string;
-  /** Clave AES-GCM de 32 bytes en base64. */
+  /** Clave de cifrado de 32 bytes en base64. */
   TOKEN_KEY: string;
   /** URL pública exacta del callback, registrada en Meta. */
   REDIRECT_URI: string;
@@ -55,7 +55,7 @@ export async function callback(req: Request, env: Env, deps: Deps): Promise<Resp
     const long = await extendToken(deps.fetch, app, short.accessToken);
     await deps.store.put({
       brand: verified.brand,
-      ciphertext: await encrypt(env.TOKEN_KEY, long.accessToken),
+      ciphertext: await encryptCredential(long.accessToken, env.TOKEN_KEY, "dotted"),
       expiresAt: deps.now() + (long.expiresIn ?? DEFAULT_LIFETIME_S) * 1000,
       needsReconnect: false,
     });

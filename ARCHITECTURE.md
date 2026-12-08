@@ -42,6 +42,8 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 |---|---|
 | Tipos normalizados (`Order`, `AdDay`) | `src/types.ts` |
 | Conectores (parte pura `normalize*`, parte de red `fetch*`) | `src/connectors/tiendanube.ts`, `src/connectors/meta.ts` |
+| Error de conector (`HttpError` con `code`/`subcode` de Meta; `isAuthError`: 401, 403 o 400 con código 190) | `src/connectors/http.ts`, `docs/research/2026-12-08-meta-error-190.md` |
+| Cifrado AES-256-GCM de credenciales, único en el repo (clave por parámetro; descifra base64 de iv más cifrado y `<iv>.<cifrado>`) | `src/crypto/credentials.ts` |
 | Métricas (`marketingEfficiency`, `cpa`, `salesByDay`) | `src/metrics.ts` |
 | Alerta gasto sin compras (`detect`) | `src/alerts/spend-without-purchases.ts` |
 | Texto de la alerta (`renderAlert`) | `src/render.ts` |
@@ -77,7 +79,7 @@ Funciones puras `Request` -> `Response` para un Cloudflare Worker; `fetch`, alma
 | `state` firmado con HMAC, vence a los 10 minutos | `workers/meta/src/state.ts` |
 | Canje de código y extensión del token (Graph `v27.0`) | `workers/meta/src/meta-api.ts` |
 | Renovación (`refreshIfDue`, ventana de 10 días, `needsReconnect`) | `workers/meta/src/refresh.ts` |
-| AES-GCM y `TokenStore`/`memoryStore` (propios hasta unificar con la spec 004) | `workers/meta/src/crypto.ts`, `workers/meta/src/store.ts` |
+| `TokenStore` y `memoryStore`; el cifrado es el módulo común `src/crypto/credentials.ts` (formato `<iv>.<cifrado>`) | `workers/meta/src/store.ts` |
 | Configuración de ejemplo sin valores | `workers/meta/wrangler.toml` |
 | Fuentes de Meta y puntos abiertos | `docs/research/2026-12-08-meta-oauth.md` |
 
@@ -97,7 +99,7 @@ Cloudflare Worker con tarea programada (11:00 UTC). Para cada marca con `brands.
 | Pieza | Ruta |
 |---|---|
 | Orquestación por marca (`runAllBrands`, `redact`) | `workers/daily/src/run.ts` |
-| Cifrado AES-GCM (`encryptCredential`, `decryptCredential`) y `loadBrandCredentials` | `workers/daily/src/credentials.ts` |
+| `loadBrandCredentials` (descifra con el módulo común `src/crypto/credentials.ts`) | `workers/daily/src/credentials.ts` |
 | Lecturas de servicio que cruzan marcas (`BrandDirectory`: marcas activas, credenciales, estado) | `workers/daily/src/directory.ts` |
 | `supabaseSentStore` sobre `sent_alerts` (hash SHA-256 con Web Crypto) | `workers/daily/src/store.ts` |
 | Canales por marca (`buildNotifiers`) y texto de reconexión (`reconnectText`) | `workers/daily/src/notify.ts` |
@@ -121,7 +123,7 @@ Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin depend
 
 | Pieza | Ruta |
 |---|---|
-| Cifrado AES-GCM y firma HMAC-SHA256 | `workers/tiendanube/src/crypto.ts` |
+| Firma HMAC-SHA256 (el cifrado es el módulo común `src/crypto/credentials.ts`) | `workers/tiendanube/src/crypto.ts` |
 | `TokenStore` y `memoryStore()` (luego Supabase) | `workers/tiendanube/src/store.ts` |
 | `GET /oauth/tiendanube/callback` | `workers/tiendanube/src/oauth.ts` |
 | `POST /webhooks/tiendanube/{store-redact,customers-redact,customers-data-request}` | `workers/tiendanube/src/webhooks.ts` |

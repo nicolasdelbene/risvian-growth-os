@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { refreshIfDue } from "./refresh.ts";
 import { route } from "./index.ts";
 import { memoryStore } from "./store.ts";
-import { decrypt, encrypt } from "./crypto.ts";
+import { decryptCredential, encryptCredential } from "../../../src/crypto/credentials.ts";
+
+const decrypt = (k: string, p: string) => decryptCredential(p, k);
+const encrypt = (k: string, p: string) => encryptCredential(p, k, "dotted");
 import { signState } from "./state.ts";
 import type { Env } from "./oauth.ts";
 

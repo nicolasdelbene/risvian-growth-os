@@ -1,7 +1,7 @@
 ---
 spec: 015
 type: feature
-status: aprobada
+status: implementada
 agent: complete-spec
 depends_on: 004, 007, 009
 ---
@@ -39,8 +39,28 @@ Cada uno tiene su chequeo en `evals/run.sh`.
 
 ## Capability changes
 
-Modifica `data-core`, `daily-run`, `tiendanube-connection` y `meta-connection` solo si cambia un requisito; si no, sin cambios de capacidades.
+Ninguna. Ningún requisito de `data-core`, `daily-run`, `tiendanube-connection` ni `meta-connection` cambia de texto: el cifrado sigue siendo AES-GCM con el mismo formato guardado, y la clasificación del 190 y el rango de fechas no están enunciados en ningún requisito vigente. Sin bloques que aplicar.
 
 ## Cierre
 
 `status: implementada`, spec en `specs/done/`, `ARCHITECTURE.md` actualizado, decisiones en `decisions.md`, trailer `Listo-para-merge: si`. Redesplegar los Workers lo hace la persona.
+
+## Evidencia
+
+Corrida de `evals/run.sh` en la rama: `81 pasan · 0 fallan` (antes de la spec: `75 pasan · 0 fallan`; los 75 chequeos previos siguen pasando sin tocarlos).
+
+| Criterio | Chequeo | Resultado |
+|---|---|---|
+| 1 | `S015-C1`: tests de `src/` y `workers/` | PASS, 99 tests, 0 fallan |
+| 2 | `S015-C2`: `src/connectors/http.test.ts` test `C2` (400 con 190 y subcódigos 458, 460, 463, 467 y ninguno: rechazada; 400 con 100, 400 sin cuerpo y 500 con 190: no) | PASS |
+| 3 | `S015-C3`: `src/crypto/credentials.test.ts` test `C3` (3 fixtures generados con el código anterior de daily, tiendanube y meta) | PASS |
+| 4 | `S015-C4`: búsqueda de `AES-GCM` y `subtle.encrypt/decrypt` fuera de `src/crypto/` en `src`, `workers`, `scripts`, `web` | PASS, sin coincidencias |
+| 5 | `S015-C5`: `src/connectors/tiendanube.test.ts` test `C5` (fetch fake con `created_at_max=2026-01-03T23:59:59`; el pedido del 3 de enero a las 23:30 entra) | PASS |
+| 6 | `S015-C6`: sin patrón `EAA...` ni valores de `.env` en los archivos versionados | PASS |
+
+## Notas de implementación
+
+- La spec nombra `isAuthRejected`; en el código ya se llamaba `isAuthError` y la usa `workers/daily/src/run.ts`. Se conservó el nombre y se exportó `isAuthRejected` como alias.
+- El formato `<iv>.<cifrado>` de Meta se conserva: `encryptCredential(plain, key, "dotted")`. El descifrado detecta el formato por el punto.
+- Abiertos (en `docs/research/2026-12-08-meta-error-190.md`): el estado HTTP con que Meta devuelve el 190 no está confirmado en la documentación; la zona horaria con que Tiendanube interpreta `T23:59:59` no está verificada.
+- Los Workers desplegados no se tocaron; redesplegar lo hace la persona.
