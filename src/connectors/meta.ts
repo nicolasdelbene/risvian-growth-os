@@ -1,0 +1,51 @@
+import type { AdDay } from "../types.ts";
+
+interface RawAdRow {
+  date_start: string;
+  campaign_id: string;
+  campaign_name: string;
+  spend?: string | number;
+  account_currency?: string;
+  actions?: { action_type: string; value: string | number }[];
+}
+
+export function normalizeAdDays(raw: unknown, currency = ""): AdDay[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as RawAdRow[]).map((r) => {
+    const purchase = (r.actions ?? []).find((a) => a.action_type === "purchase");
+    return {
+      date: r.date_start,
+      campaignId: r.campaign_id,
+      campaignName: r.campaign_name,
+      spend: Number(r.spend ?? 0),
+      purchases: purchase ? Number(purchase.value) : 0,
+      currency: r.account_currency ?? currency,
+    };
+  });
+}
+
+export async function fetchAdDays(args: {
+  accountId: string;
+  token: string;
+  from: string;
+  to: string;
+}): Promise<AdDay[]> {
+  const out: AdDay[] = [];
+  const id = args.accountId.startsWith("act_") ? args.accountId : `act_${args.accountId}`;
+  const params = new URLSearchParams({
+    level: "campaign",
+    time_increment: "1",
+    fields: "campaign_id,campaign_name,spend,actions,account_currency",
+    time_range: JSON.stringify({ since: args.from, until: args.to }),
+    limit: "500",
+  });
+  let url: string | undefined = `https://graph.facebook.com/v21.0/${id}/insights?${params}`;
+  while (url) {
+    const res: Response = await fetch(url, { headers: { Authorization: `Bearer ${args.token}` } });
+    if (!res.ok) throw new Error(`Meta respondió ${res.status}`);
+    const body = (await res.json()) as { data: unknown; paging?: { next?: string } };
+    out.push(...normalizeAdDays(body.data));
+    url = body.paging?.next;
+  }
+  return out;
+}
