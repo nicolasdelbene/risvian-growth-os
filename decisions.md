@@ -100,3 +100,15 @@
 **Qué se decide**: `verifyHmac` compara el header `x-linkedstore-hmac-sha256` como digest hexadecimal de 64 caracteres y rechaza cualquier otro formato.
 **Por qué**: la documentación pública declara algoritmo, header y cuerpo crudo, pero no la codificación; el ejemplo en PHP produce hexadecimal. Queda anotado como abierto en `docs/research/2026-12-08-tiendanube-webhooks-y-firma.md`.
 **La invalidaría**: que un webhook real de Tiendanube llegue con la firma en base64 u otra codificación.
+
+## 2026-12-08 · [panel] Los estados de alerta y severidad se distinguen por forma y contraste, no por color nuevo
+
+**Qué se decide**: severidad alta = chip tinta con texto papel; media = chip señal con texto tinta; baja = chip con borde. Variación a favor = señal; en contra = borde tinta con flecha. No se agrega ningún color fuera de `docs/design-system.md`.
+**Por qué**: el design system declara abierto el color de estados (éxito, alerta, error) y la spec prohíbe hexadecimales fuera de los tokens; la señal como fondo con texto tinta y el contraste tinta/papel alcanzan, y cada estado además lleva texto o flecha, nunca solo color.
+**La invalidaría**: que el design system defina colores de estado.
+
+## 2026-12-08 · [evals] `S001-C1` corre solo los tests de `src/`
+
+**Qué se decide**: `evals/run.sh` invoca `node --test 'src/**/*.test.ts'` en vez de `node --test` a secas.
+**Por qué**: `node --test` sin argumentos recorre todo el árbol, incluidos los tests de `web/` (vitest) y su `node_modules`, y los da por fallidos; los tests de `web/` corren en `S003-C3`.
+**La invalidaría**: que los tests del núcleo salgan de `src/`.
