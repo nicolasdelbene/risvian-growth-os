@@ -38,15 +38,8 @@ export function routeTitle(route: Route): string {
 }
 
 export function Logo() {
-  return (
-    <span className="logo">
-      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-        <rect width="28" height="28" rx="7" className="logo-tile" />
-        <path d="M9 20V8h6.2a3.8 3.8 0 0 1 0 7.6H9m6 0l4 4.4" className="logo-glyph" />
-      </svg>
-      <span className="logo-word">risvian</span>
-    </span>
-  );
+  // Logo oficial de Risvian (brand/logo/lockup): solo blanco o negro, nunca en color.
+  return <img className="logo" src="/logo/lockup-blanco.svg" alt="Risvian" height="26" />;
 }
 
 interface NavItem {
