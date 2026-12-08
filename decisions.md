@@ -22,3 +22,15 @@
 **Qué se decide**: `runDaily` recibe `fetch`, el cargador de datos, el store y el log por parámetro; el script le pasa los reales.
 **Por qué**: el criterio "sin `--send` no llama a ningún canal" solo se puede probar sin red si la corrida es inyectable; el script no lo permite.
 **La invalidaría**: que la corrida pase a un runtime que no sea un script de Node.
+
+## 2026-12-08 · [meta] El `state` de OAuth es `<payload>.<HMAC-SHA256>` con marca, nonce y vencimiento de 10 minutos
+
+**Qué se decide**: `signState` firma un payload JSON `{b, e, n}` en base64url con HMAC-SHA256; `verifyState` devuelve la marca o `null`, y `brand` debe cumplir `^[a-z0-9_-]{1,64}$`.
+**Por qué**: la spec exige un `state` firmado y vencible sin fijar el formato; sin estado en servidor el Worker no necesita almacenamiento para validarlo y la marca viaja protegida.
+**La invalidaría**: necesitar que el `state` sea de un solo uso (requeriría almacenamiento de nonces).
+
+## 2026-12-08 · [meta] La renovación vuelve a llamar a `fb_exchange_token` con el token largo vigente
+
+**Qué se decide**: `refreshIfDue` extiende con el mismo canje que usa el callback, sobre el token ya largo; si falla, marca `needsReconnect`.
+**Por qué**: la spec exige renovar sin fijar el mecanismo y las fuentes de Meta no confirman que esto alargue un token ya largo (queda abierto en `docs/research/2026-12-08-meta-oauth.md`).
+**La invalidaría**: una prueba real donde Meta devuelva el mismo vencimiento.

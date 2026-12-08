@@ -109,5 +109,31 @@ s002_test S002-C7 src/delivery/notifier.test.ts 1 'texto null'
 s002_test S002-C8 src/delivery/secrets.test.ts 3
 s002_c9
 
+# ---- Spec 007 · conexión de Meta por botón y renovación del token ----
+
+s007_c1() {
+  local out
+  if out=$($NODE --test workers/meta/ 2>&1); then ok S007-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S007-C1; ev "$out"; fi
+}
+
+s007_c8() {
+  local good=1 f=workers/meta/wrangler.toml
+  [ -f "$f" ] || { ko S007-C8; ev "falta $f"; return; }
+  # Sin valores: ningún nombre de secreto tiene asignación ni hay valores con forma de token o clave.
+  grep -iE '^[[:space:]]*[A-Za-z_]*(SECRET|TOKEN|KEY|PASSWORD)[A-Za-z_]*[[:space:]]*=' "$f" && good=0
+  grep -E 'EAA[A-Za-z0-9]{20,}' "$f" && good=0
+  grep -E '=[[:space:]]*"[A-Za-z0-9+/=_-]{24,}"' "$f" && good=0
+  if [ "$good" = 1 ]; then ok S007-C8; ev "$f existe y sin secretos"; else ko S007-C8; fi
+}
+
+s007_c1
+s002_test S007-C2 workers/meta/src/meta.test.ts 1 '^C2 '
+s002_test S007-C3 workers/meta/src/meta.test.ts 1 '^C3 '
+s002_test S007-C4 workers/meta/src/meta.test.ts 1 '^C4 '
+s002_test S007-C5 workers/meta/src/meta.test.ts 1 '^C5 '
+s002_test S007-C6 workers/meta/src/meta.test.ts 2 '^C6 '
+s002_test S007-C7 workers/meta/src/meta.test.ts 1 '^C7 '
+s007_c8
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]
