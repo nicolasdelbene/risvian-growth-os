@@ -15,6 +15,8 @@ flowchart TD
   BS --> PG[(Postgres Supabase)]
   BTN[botón conectar] --> MC[meta-connection]
   MC --> META
+  TNB[Tiendanube botón y webhooks] --> TC[tiendanube-connection]
+  TC --> TS[TokenStore con token cifrado]
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
@@ -80,3 +82,18 @@ Runtime: Node con `--experimental-strip-types`, sin dependencias. Los agentes fu
 Canales: se activan los que tengan sus variables completas (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`; `RESEND_API_KEY` + `EMAIL_FROM` + `EMAIL_TO`), Telegram primero. Sin `--send` no se llama a ningún canal.
 
 IA: `ANTHROPIC_API_KEY` + `LLM_MODEL` (opcional `LLM_MAX_TOKENS`). El modelo nunca está escrito en el código. La IA recibe solo `formatFacts(weeklyFacts(...))`; si la IA no responde o su texto no pasa `verify` dos veces, el informe sale de `templateReport`.
+## Worker de Tiendanube (`workers/tiendanube/`)
+
+Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin dependencias. `fetch` y el almacenamiento se inyectan; nada está desplegado.
+
+| Pieza | Ruta |
+|---|---|
+| Cifrado AES-GCM y firma HMAC-SHA256 | `workers/tiendanube/src/crypto.ts` |
+| `TokenStore` y `memoryStore()` (luego Supabase) | `workers/tiendanube/src/store.ts` |
+| `GET /oauth/tiendanube/callback` | `workers/tiendanube/src/oauth.ts` |
+| `POST /webhooks/tiendanube/{store-redact,customers-redact,customers-data-request}` | `workers/tiendanube/src/webhooks.ts` |
+| Router `fetch(req, env)` | `workers/tiendanube/src/index.ts` |
+| Nombres de variables (sin valores) | `workers/tiendanube/wrangler.toml` |
+| Formato de webhooks y firma, con fuentes | `docs/research/2026-12-08-tiendanube-webhooks-y-firma.md` |
+
+Variables: `TN_CLIENT_ID`, `TN_CLIENT_SECRET` (también firma los webhooks), `TOKEN_ENC_KEY` (AES-256, 32 bytes en base64). Tests: `cd workers/tiendanube && node --experimental-strip-types --test`.
