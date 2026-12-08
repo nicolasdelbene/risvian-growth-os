@@ -27,6 +27,9 @@ flowchart TD
   DR --> AL
   DR --> AD
   DR --> BS
+  DC --> AA[ads-analyst]
+  AA --> LLM
+  AA -. guarda si se pide .-> BS
   CRONW[cron lunes 11:00 UTC] --> WR
   WR --> BS
 ```
@@ -71,6 +74,26 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 | Implementaciones: memoria (tests) y Supabase por PostgREST con `fetch` inyectado | `src/repo/memory.ts`, `src/repo/supabase.ts` |
 | Sincronización de una marca (`syncBrand`: conectores, guardado, `sync_runs`) | `src/sync.ts` |
 | Tests (`node:test`, junto al código) | `src/**/*.test.ts` |
+
+## Agente Analista de Ads (`src/agents/ads-analyst/`)
+
+Código plano, sin framework de agentes. `analyze` calcula los hallazgos por código; la IA solo redacta y prioriza sobre la evidencia ya escrita. Nunca ejecuta nada ni llama a la red: devuelve recomendaciones `proposed`. Umbrales por defecto y criterios: `decisions.md`.
+
+| Pieza | Ruta |
+|---|---|
+| Reglas v1 (`analyze`, `DEFAULT_THRESHOLDS`, `validAdDay`, `validOrder`) | `src/agents/ads-analyst/rules.ts` |
+| Evidencia `{label, value, unit, source, window}`, formato y números permitidos | `src/agents/ads-analyst/evidence.ts` |
+| Prompt (`SYSTEM_PROMPT`, `buildPrompt`: hallazgos con id local `rN`, sin datos crudos) | `src/agents/ads-analyst/prompt.ts` |
+| Texto de plantilla por regla (`templateDraft`) | `src/agents/ads-analyst/template.ts` |
+| Flujo (`analyzeAds`: IA, un reintento, plantilla; `parseReply`; `recommendationId`) | `src/agents/ads-analyst/index.ts` |
+| Casos sintéticos (entrada, hallazgos y descartes esperados) | `evals/cases/ads-analyst/*.json` |
+| `Repository.saveRecommendations`/`listRecommendations` (primera escritura gana) | `src/repo/{repository,memory,supabase}.ts` |
+| Migración `recommendations` (clave única `(brand_id, rule, window_start, subject)`, RLS; no aplicada) | `db/migrations/0006_recommendations.sql` |
+| Corrida manual (últimos 7 días completos; IA opcional; flag `--save`) | `scripts/analyze-ads.ts` |
+
+Respuesta de la IA: JSON `{"recomendaciones":[{"id","titulo","cuerpo","prioridad"}]}`, una por hallazgo. Se acepta entera o se descarta entera. Variables de `--save`: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `BRAND_ID`.
+
+Tests: `node --experimental-strip-types --test src/agents/ src/repo/`.
 
 ## Conexión de Meta (`workers/meta/`)
 

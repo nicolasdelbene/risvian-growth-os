@@ -1,0 +1,142 @@
+{
+  "synthetic": true,
+  "description": "Cuatro filas de anuncios y un pedido incompletos se descartan y se cuentan; las reglas corren sobre las filas válidas.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [
+      {
+        "id": "ord-8-01",
+        "createdAt": "2026-11-24T12:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-8-02",
+        "status": "paid",
+        "total": 5000,
+        "currency": "ARS"
+      }
+    ],
+    "adDays": [
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-inc-801",
+        "campaignName": "Remarketing",
+        "spend": 2000,
+        "purchases": 0,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-inc-801",
+        "campaignName": "Remarketing",
+        "spend": 2000,
+        "purchases": 0,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-inc-802",
+        "campaignName": "Prospección",
+        "spend": 1000,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-inc-802",
+        "campaignName": "Prospección",
+        "spend": 1000,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-25",
+        "campaignId": "cmp-inc-802",
+        "campaignName": "Prospección",
+        "spend": 1000,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-inc-801",
+        "campaignName": "Remarketing",
+        "spend": 1000,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-25",
+        "campaignId": "cmp-inc-802",
+        "campaignName": "Prospección",
+        "spend": "2000",
+        "purchases": 3,
+        "currency": "ARS"
+      },
+      {
+        "date": "25/11/2026",
+        "campaignId": "cmp-inc-801",
+        "campaignName": "Remarketing",
+        "spend": 500,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-26",
+        "campaignName": "Sin id",
+        "spend": 700,
+        "purchases": 2,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "adDays": 4,
+      "orders": 1
+    },
+    "findings": [
+      {
+        "rule": "spend-without-purchases",
+        "subject": "cmp-inc-801",
+        "subjectName": "Remarketing",
+        "evidence": [
+          {
+            "label": "Gasto de «Remarketing»",
+            "value": 4000,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Compras de «Remarketing»",
+            "value": 0,
+            "unit": "compras",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Costo por compra de la cuenta",
+            "value": 2333.33,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

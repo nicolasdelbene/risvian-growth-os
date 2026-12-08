@@ -1,0 +1,106 @@
+{
+  "synthetic": true,
+  "description": "Regla 1: una campaña gasta más que el costo por compra de la cuenta y no trae compras.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [],
+    "adDays": [
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-rem-101",
+        "campaignName": "Remeras verano",
+        "spend": 3000,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-rem-101",
+        "campaignName": "Remeras verano",
+        "spend": 3000,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-25",
+        "campaignId": "cmp-rem-101",
+        "campaignName": "Remeras verano",
+        "spend": 3000,
+        "purchases": 1,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-pro-102",
+        "campaignName": "Prospección frío",
+        "spend": 2000,
+        "purchases": 0,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-pro-102",
+        "campaignName": "Prospección frío",
+        "spend": 2000,
+        "purchases": 0,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-25",
+        "campaignId": "cmp-pro-102",
+        "campaignName": "Prospección frío",
+        "spend": 2000,
+        "purchases": 0,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "adDays": 0,
+      "orders": 0
+    },
+    "findings": [
+      {
+        "rule": "spend-without-purchases",
+        "subject": "cmp-pro-102",
+        "subjectName": "Prospección frío",
+        "evidence": [
+          {
+            "label": "Gasto de «Prospección frío»",
+            "value": 6000,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Compras de «Prospección frío»",
+            "value": 0,
+            "unit": "compras",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Costo por compra de la cuenta",
+            "value": 3750,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

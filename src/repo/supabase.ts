@@ -1,5 +1,5 @@
 import type { AdDay, Order } from "../types.ts";
-import type { AlertRecord, ReportRecord, Repository, SyncRun } from "./repository.ts";
+import type { AlertRecord, RecommendationRecord, ReportRecord, Repository, SyncRun } from "./repository.ts";
 import type { WeeklyFacts } from "../report/facts.ts";
 
 const PAGE = 1000;
@@ -27,13 +27,13 @@ export function supabaseRepository(opts: { url: string; key: string; fetch: type
     return res;
   }
 
-  async function upsert(table: string, conflict: string, rows: Row[]): Promise<void> {
+  async function upsert(table: string, conflict: string, rows: Row[], resolution = "merge-duplicates"): Promise<void> {
     for (let i = 0; i < rows.length; i += CHUNK) {
       await call(table, `${base}/${table}?on_conflict=${conflict}`, {
         method: "POST",
         headers: headers({
           "Content-Type": "application/json",
-          Prefer: "resolution=merge-duplicates,return=minimal",
+          Prefer: `resolution=${resolution},return=minimal`,
         }),
         body: JSON.stringify(rows.slice(i, i + CHUNK)),
       });
@@ -101,6 +101,46 @@ export function supabaseRepository(opts: { url: string; key: string; fetch: type
           error: r.error ?? null,
         },
       ]),
+    // La primera escritura gana: una recomendación ya guardada conserva su estado y su texto.
+    saveRecommendations: (brandId, rows) =>
+      upsert(
+        "recommendations",
+        "brand_id,rule,window_start,subject",
+        rows.map((r) => ({
+          brand_id: brandId,
+          id: r.id,
+          agent: r.agent,
+          rule: r.rule,
+          subject: r.subject,
+          title: r.title,
+          body: r.body,
+          priority: r.priority,
+          status: r.status,
+          evidence: r.evidence,
+          window_start: r.windowStart,
+          window_end: r.windowEnd,
+          created_at: r.createdAt,
+        })),
+        "ignore-duplicates",
+      ),
+    async listRecommendations(brandId) {
+      return (await list("recommendations", brandId, "window_start.desc,priority,id")).map(
+        (r): RecommendationRecord => ({
+          id: String(r.id),
+          agent: String(r.agent),
+          rule: String(r.rule),
+          subject: String(r.subject),
+          title: String(r.title),
+          body: String(r.body),
+          priority: Number(r.priority),
+          status: r.status as RecommendationRecord["status"],
+          evidence: r.evidence as RecommendationRecord["evidence"],
+          windowStart: String(r.window_start),
+          windowEnd: String(r.window_end),
+          createdAt: String(r.created_at),
+        }),
+      );
+    },
     saveReport: (brandId, r) =>
       upsert("reports", "brand_id,week_start", [
         {

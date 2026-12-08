@@ -1,0 +1,126 @@
+{
+  "synthetic": true,
+  "description": "Regla 3: la campaña con mejor costo por compra recibe menos del 25% del gasto.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [],
+    "adDays": [
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-lnz-301",
+        "campaignName": "Lanzamiento otoño",
+        "spend": 1000,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-lnz-301",
+        "campaignName": "Lanzamiento otoño",
+        "spend": 1000,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-amp-302",
+        "campaignName": "Amplio",
+        "spend": 2500,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-amp-302",
+        "campaignName": "Amplio",
+        "spend": 2500,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-25",
+        "campaignId": "cmp-amp-302",
+        "campaignName": "Amplio",
+        "spend": 2500,
+        "purchases": 2,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-26",
+        "campaignId": "cmp-amp-302",
+        "campaignName": "Amplio",
+        "spend": 2500,
+        "purchases": 2,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "adDays": 0,
+      "orders": 0
+    },
+    "findings": [
+      {
+        "rule": "scale-best-cpa",
+        "subject": "cmp-lnz-301",
+        "subjectName": "Lanzamiento otoño",
+        "evidence": [
+          {
+            "label": "Costo por compra de «Lanzamiento otoño»",
+            "value": 500,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Costo por compra de la cuenta",
+            "value": 1000,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Participación de «Lanzamiento otoño» en el gasto de la cuenta",
+            "value": 16.7,
+            "unit": "%",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Gasto de «Lanzamiento otoño»",
+            "value": 2000,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Compras de «Lanzamiento otoño»",
+            "value": 4,
+            "unit": "compras",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
