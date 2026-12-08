@@ -8,13 +8,15 @@ flowchart TD
   AL --> AD[alert-delivery]
   AD --> TG[Telegram]
   AD -. respaldo .-> EM[email Resend]
+  DC --> BS[brand-data-store]
+  BS --> PG[(Postgres Supabase)]
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
 
 ## Qué hay
 
-Un comando que lee Tiendanube y Meta de una marca, normaliza, calcula, arma el texto de una alerta y, solo con `--send`, lo entrega por Telegram (respaldo: email). Sin IA, sin base de datos.
+Un comando que lee Tiendanube y Meta de una marca, normaliza, calcula, arma el texto de una alerta y, solo con `--send`, lo entrega por Telegram (respaldo: email). Sin IA. La persistencia por marca (`brand-data-store`) existe como código y migración, sin base conectada.
 
 | Pieza | Ruta |
 |---|---|
@@ -29,7 +31,10 @@ Un comando que lee Tiendanube y Meta de una marca, normaliza, calcula, arma el t
 | Armado de canales desde env y corrida (`runDaily`, `buildChannels`, `mask`) | `src/delivery/daily.ts` |
 | Corrida diaria (envoltorio; flag `--send`) | `scripts/run-daily.ts` |
 | Variables de canales (vacías) | `.env.example` |
-| Borrador del esquema Postgres (no aplicado) | `db/schema.sql` |
+| Migración Postgres (5 tablas, `brand_id`, RLS; no aplicada a ninguna base) | `db/migrations/0001_init.sql` |
+| Contrato `Repository` (todo método lleva `brandId`) | `src/repo/repository.ts` |
+| Implementaciones: memoria (tests) y Supabase por PostgREST con `fetch` inyectado | `src/repo/memory.ts`, `src/repo/supabase.ts` |
+| Sincronización de una marca (`syncBrand`: conectores, guardado, `sync_runs`) | `src/sync.ts` |
 | Tests (`node:test`, junto al código) | `src/**/*.test.ts` |
 
 Runtime: Node con `--experimental-strip-types`, sin dependencias. Los agentes futuros leen solo los tipos normalizados.
