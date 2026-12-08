@@ -73,5 +73,41 @@ s001_c7
 s001_c8
 s001_c9
 
+# ---- Spec 002 · envío del aviso diario ----
+
+# Corre un archivo de test (filtrado por nombre si hay patrón) y exige que pasen exactamente `n` tests.
+s002_test() {
+  local id="$1" file="$2" n="$3" pat="${4:-}" out rc pass
+  if [ -n "$pat" ]; then out=$($NODE --test --test-name-pattern="$pat" "$file" 2>&1); else out=$($NODE --test "$file" 2>&1); fi
+  rc=$?
+  pass=$(printf '%s\n' "$out" | sed -n -E 's/^(ℹ|#) pass ([0-9]+)$/\2/p')
+  if [ "$rc" = 0 ] && [ "$pass" = "$n" ]; then ok "$id"; ev "$file${pat:+ [$pat]}: pass $pass"; else ko "$id"; ev "rc=$rc pass=$pass esperado=$n"; ev "$out"; fi
+}
+
+s002_c1() {
+  local out
+  if out=$($NODE --test src/delivery/*.test.ts 2>&1); then ok S002-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S002-C1; ev "$out"; fi
+}
+
+s002_c9() {
+  local good=1 v
+  grep -qxF 'data/' .gitignore || { good=0; ev "data/ no está en .gitignore"; }
+  for v in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID RESEND_API_KEY EMAIL_FROM EMAIL_TO; do
+    grep -qE "^$v=\$" .env.example 2>/dev/null || { good=0; ev "falta $v en .env.example"; }
+  done
+  git check-ignore -q data/sent.json || { good=0; ev "data/sent.json no queda ignorado"; }
+  if [ "$good" = 1 ]; then ok S002-C9; ev "data/ ignorado y 5 variables en .env.example"; else ko S002-C9; fi
+}
+
+s002_c1
+s002_test S002-C2 src/delivery/telegram.test.ts 2
+s002_test S002-C3 src/delivery/email.test.ts 2
+s002_test S002-C4 src/delivery/notifier.test.ts 2 'respaldo|fallan todos'
+s002_test S002-C5 src/delivery/notifier.test.ts 1 'no reenvía'
+s002_test S002-C6 src/delivery/daily.test.ts 1 'sin --send'
+s002_test S002-C7 src/delivery/notifier.test.ts 1 'texto null'
+s002_test S002-C8 src/delivery/secrets.test.ts 3
+s002_c9
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]
