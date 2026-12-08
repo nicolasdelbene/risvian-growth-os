@@ -1,14 +1,14 @@
 import type { DashboardData, DateRange } from "./contract.ts";
-import { fixtureData } from "./fixture.ts";
+import { buildDashboard } from "./fixture.ts";
 
 export interface DataProvider {
   load(brandId: string, range: DateRange): Promise<DashboardData>;
 }
 
-/** Proveedor de hoy: devuelve el fixture sintético. Luego se reemplaza por la API. */
+/** Proveedor de hoy: arma el fixture sintético del rango pedido. Luego se reemplaza por la API. */
 export const fixtureProvider: DataProvider = {
-  async load() {
+  async load(_brandId, range) {
     await new Promise((resolve) => setTimeout(resolve, 450));
-    return fixtureData;
+    return buildDashboard(range);
   },
 };

@@ -48,3 +48,38 @@ export function formatRange(from: string, to: string): string {
 export function formatDateTime(iso: string): string {
   return `${formatDay(iso)} · ${iso.slice(11, 16)}`;
 }
+
+/** 12.840 · cuenta entera con separador de miles. */
+export function formatCount(value: number): string {
+  return new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 }).format(value);
+}
+
+/** 1,9 % · una tasa, sin signo (no es una variación). */
+export function formatRate(value: number): string {
+  return `${new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 }).format(value)} %`;
+}
+
+/** Formatea un valor según su unidad. Nunca calcula. */
+export function formatValue(
+  value: number,
+  unit: "currency" | "ratio" | "percent" | "count" | "days",
+  currency = "ARS",
+): string {
+  switch (unit) {
+    case "currency":
+      return formatCurrency(value, currency);
+    case "ratio":
+      return formatRatio(value);
+    case "percent":
+      return formatRate(value);
+    case "days":
+      return `${formatCount(value)} ${value === 1 ? "día" : "días"}`;
+    default:
+      return formatCount(value);
+  }
+}
+
+/** `2 dic – 8 dic`, o `8 dic` si es un solo día. */
+export function formatWindow(from: string, to: string): string {
+  return from === to ? formatDay(from) : `${formatDay(from)} – ${formatDay(to)}`;
+}

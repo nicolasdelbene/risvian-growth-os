@@ -181,5 +181,73 @@ s003_c6
 s003_c7
 s003_c8
 
+# ---- Spec 008 · panel v2: módulos, agentes y bandeja ----
+
+s008_c1() {
+  local out bad=0 s
+  s003_web || { ko S008-C1; ev "no se pudo instalar web/node_modules"; return; }
+  for s in build typecheck test; do
+    if ! out=$(cd web && npm run "$s" 2>&1); then bad=1; ev "npm run $s falló: $out"; fi
+  done
+  if [ "$bad" = 0 ]; then ok S008-C1; ev "build, typecheck y test: exit 0; $(printf '%s\n' "$out" | grep -E '^ +Tests ' | tr -s ' ')"; else ko S008-C1; fi
+}
+
+# Corre un archivo de test de web/ y exige que pase.
+s008_vitest() {
+  local id="$1" file="$2" what="$3" out
+  s003_web || { ko "$id"; ev "no se pudo instalar web/node_modules"; return; }
+  if [ -f "web/$file" ] && out=$(cd web && npx vitest run "$file" 2>&1); then
+    ok "$id"; ev "$what — $file:$(printf '%s\n' "$out" | grep -E '^ +Tests ' | tr -s ' ')"
+  else ko "$id"; ev "${out:-falta web/$file}"; fi
+}
+
+s008_c5() {
+  local hits
+  hits=$(grep -rnE '\bfetch\(|XMLHttpRequest|new WebSocket|sendBeacon|EventSource' web/src --include='*.ts' --include='*.tsx' | grep -vE '\.test\.tsx?:' || true)
+  if [ -n "$hits" ]; then ko S008-C5; ev "llamadas de red en web/src: $hits"; return; fi
+  s008_vitest S008-C5 src/screens/bandeja.test.tsx "aprobar/rechazar se reflejan en la cola de Prioridad, fetch/XHR espiados sin llamadas; web/src sin APIs de red"
+}
+
+s008_c8() {
+  local r w f bad=0
+  for r in prioridad informes modulo-paid-growth modulo-store-conversion modulo-no-disponible agentes agente agente-creativo bandeja; do
+    for w in 1280 375; do
+      f="docs/screens/$r-$w.png"
+      if [ ! -s "$f" ]; then bad=1; ev "falta $f"; continue; fi
+      file "$f" | grep -q "PNG image data, $w x " || { bad=1; ev "$f no mide $w px de ancho"; }
+    done
+  done
+  if ! out=$(python3 - <<'PY'
+import json, sys
+d = json.load(open("docs/screens/overflow.json", encoding="utf-8"))
+need = ["prioridad", "informes", "modulo-paid-growth", "modulo-store-conversion", "modulo-no-disponible", "agentes", "agente", "agente-creativo", "bandeja"]
+bad = [f"{k}: {v['scrollWidth']}px" for k, v in d.items() if v["scrollWidth"] > v["viewport"]]
+missing = [n for n in need if f"{n}-375" not in d]
+if bad or missing:
+    print("desborde:", bad, "sin medir a 375:", missing); sys.exit(1)
+print(f"{len(d)} mediciones, ninguna más ancha que su ventana")
+PY
+  ); then bad=1; fi
+  if [ "$bad" = 0 ]; then ok S008-C8; ev "18 capturas nuevas (9 pantallas x 1280/375) con el ancho correcto"; else ko S008-C8; fi
+  ev "${out:-}"
+}
+
+s008_c1
+s008_vitest S008-C2 src/screens/modulos.test.tsx "8 módulos en el menú, 6 Próximamente con pantalla no disponible y sin números"
+s008_vitest S008-C3 src/screens/agentes.test.tsx "7 agentes con vista propia, Creativo 'Después del curso'"
+s008_vitest S008-C4 src/data/evidence.test.tsx "toda recomendación con evidencia, en el fixture y en el render"
+s008_c5
+s008_vitest S008-C6 src/data/period.test.tsx "semana, mes y período elegido dan datos y pantallas distintas"
+# C7: ningún hexadecimal fuera de los tokens (mismo chequeo que S003-C5) y los criterios de 003 en verde.
+s008_c7() {
+  local out
+  out=$( (s003_c5) 2>&1 )   # subshell: no suma a los contadores de la suite
+  if printf '%s\n' "$out" | grep -q '^PASS S003-C5'; then
+    ok S008-C7; ev "$(printf '%s\n' "$out" | sed -n 's/^ *| //p'); los S003-* corren en esta misma suite"
+  else ko S008-C7; ev "$out"; fi
+}
+s008_c7
+s008_c8
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

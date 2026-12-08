@@ -1,18 +1,41 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { ModuleInfo } from "../data/contract.ts";
+import { href, MODULE_IDS, type Route } from "../lib/routes.ts";
+import { Icon, type IconName } from "./Icons.tsx";
 
-export type Route = "resumen" | "alertas" | "historial";
-
-export const ROUTES: { id: Route; label: string; hash: string }[] = [
-  { id: "resumen", label: "Resumen", hash: "#/resumen" },
-  { id: "alertas", label: "Alertas", hash: "#/alertas" },
-  { id: "historial", label: "Historial", hash: "#/historial" },
-];
-
-const ICONS: Record<Route, ReactNode> = {
-  resumen: <path d="M4 13h6V4H4v9zm10 7h6V4h-6v16zM4 20h6v-4H4v4z" />,
-  alertas: <path d="M12 3l9.5 17h-19L12 3zm0 6v5m0 3v.01" />,
-  historial: <path d="M12 7v5l3.5 2M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.5H8" />,
+/** Nombre de cada módulo, para el menú y la ruta aun antes de que lleguen los datos. */
+export const MODULE_NAMES: Record<(typeof MODULE_IDS)[number], string> = {
+  "social-growth": "Social Growth",
+  "paid-growth": "Paid Growth",
+  "store-conversion": "Store Conversion",
+  "seo-discovery": "SEO & Discovery",
+  "customer-lifecycle": "Customer Lifecycle",
+  merchandising: "Merchandising",
+  retention: "Retention",
+  "profit-intelligence": "Profit Intelligence",
 };
+
+export function routeTitle(route: Route): string {
+  switch (route.name) {
+    case "prioridad":
+      return "Prioridad de la semana";
+    case "resumen":
+      return "Resumen del negocio";
+    case "informes":
+      return "Informes";
+    case "alertas":
+      return "Alertas";
+    case "historial":
+      return "Historial de avisos";
+    case "bandeja":
+      return "Bandeja de aprobaciones";
+    case "agentes":
+    case "agente":
+      return "Agentes";
+    case "modulo":
+      return MODULE_NAMES[route.id];
+  }
+}
 
 export function Logo() {
   return (
@@ -26,54 +49,196 @@ export function Logo() {
   );
 }
 
+interface NavItem {
+  key: string;
+  label: string;
+  route: Route;
+  icon: IconName;
+  badge?: number | null;
+  soon?: boolean;
+}
+
+function fold(s: string): string {
+  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+}
+
 export function Sidebar({
   route,
   brandName,
+  modules,
+  pendingCount,
   activeAlerts,
+  open,
+  onClose,
 }: {
   route: Route;
   brandName: string | null;
+  modules: ModuleInfo[] | null;
+  pendingCount: number | null;
   activeAlerts: number | null;
+  open?: boolean;
+  onClose?: () => void;
 }) {
-  const initials = brandName
-    ? brandName
-        .split(" ")
-        .map((w) => w[0])
-        .join("")
-        .slice(0, 2)
-    : "··";
+  const [query, setQuery] = useState("");
+  const status = (id: (typeof MODULE_IDS)[number]) => modules?.find((m) => m.id === id)?.status ?? null;
+  const moduleItem = (id: (typeof MODULE_IDS)[number]): NavItem => ({
+    key: id,
+    label: MODULE_NAMES[id],
+    route: { name: "modulo", id },
+    icon: id,
+    soon: status(id) === "proximamente",
+  });
+  const known = modules !== null;
+  const sections: { title: string; items: NavItem[] }[] = [
+    {
+      title: "Resumen",
+      items: [
+        { key: "prioridad", label: "Prioridad de la semana", route: { name: "prioridad" }, icon: "prioridad" },
+        { key: "resumen", label: "Resumen del negocio", route: { name: "resumen" }, icon: "resumen" },
+        { key: "informes", label: "Informes", route: { name: "informes" }, icon: "informes" },
+      ],
+    },
+    {
+      title: "Módulos",
+      items: known ? MODULE_IDS.filter((id) => status(id) === "activo").map(moduleItem) : MODULE_IDS.map(moduleItem),
+    },
+    ...(known ? [{ title: "Próximamente", items: MODULE_IDS.filter((id) => status(id) !== "activo").map(moduleItem) }] : []),
+    {
+      title: "Agentes",
+      items: [
+        { key: "agentes", label: "Agentes", route: { name: "agentes" }, icon: "agentes" },
+        { key: "bandeja", label: "Bandeja de aprobaciones", route: { name: "bandeja" }, icon: "bandeja", badge: pendingCount },
+      ],
+    },
+    {
+      title: "Seguimiento",
+      items: [
+        { key: "alertas", label: "Alertas", route: { name: "alertas" }, icon: "alertas", badge: activeAlerts },
+        { key: "historial", label: "Historial de avisos", route: { name: "historial" }, icon: "historial" },
+      ],
+    },
+  ];
+
+  const q = fold(query.trim());
+  const filtered = sections
+    .map((s) => ({ ...s, items: q ? s.items.filter((i) => fold(i.label).includes(q)) : s.items }))
+    .filter((s) => s.items.length > 0);
+  const current = href(route.name === "agente" ? { name: "agentes" } : route);
+
   return (
-    <aside className="sidebar">
-      <a className="logo-link" href="#/resumen" aria-label="Risvian, ir al resumen">
-        <Logo />
-      </a>
+    <aside className="sidebar" data-open={open ? "true" : undefined} aria-label="Menú principal">
+      <div className="sidebar-top">
+        <a className="logo-link" href="#/prioridad" aria-label="Risvian, ir a la prioridad de la semana">
+          <Logo />
+        </a>
+        {onClose && (
+          <button type="button" className="icon-btn sidebar-close" onClick={onClose} aria-label="Cerrar menú">
+            <Icon name="cerrar" size={20} />
+          </button>
+        )}
+      </div>
+
+      <label className="search">
+        <Icon name="buscar" size={16} />
+        <span className="visually-hidden">Buscar en el menú</span>
+        <input
+          type="search"
+          placeholder="Buscar…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          autoComplete="off"
+        />
+      </label>
+
+      <nav className="nav" aria-label="Secciones">
+        {filtered.length === 0 && <p className="nav-empty">Nada coincide con «{query.trim()}».</p>}
+        {filtered.map((s) => (
+          <div key={s.title} className="nav-section">
+            <span className="nav-title">{s.title}</span>
+            <ul>
+              {s.items.map((i) => {
+                const target = href(i.route);
+                return (
+                  <li key={i.key}>
+                    <a
+                      href={target}
+                      className={`nav-link${i.soon ? " nav-link-soon" : ""}`}
+                      aria-current={current === target ? "page" : undefined}
+                      onClick={onClose}
+                    >
+                      <Icon name={i.icon} />
+                      <span className="nav-label">{i.label}</span>
+                      {i.soon && <span className="visually-hidden">, Próximamente</span>}
+                      {i.badge ? (
+                        <span className="nav-badge" aria-label={`${i.badge} pendientes`}>
+                          {i.badge}
+                        </span>
+                      ) : null}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
       <div className="brand-card">
-        <span className="brand-avatar" aria-hidden="true">{initials}</span>
+        <span className="brand-avatar" aria-hidden="true">
+          {brandName ? brandName.split(" ").map((w) => w[0]).join("").slice(0, 2) : "··"}
+        </span>
         <span className="brand-text">
-          <span className="label label-on-dark">Marca activa</span>
           <span className="brand-name">{brandName ?? "Cargando…"}</span>
+          <span className="brand-status">
+            <span className="brand-dot" aria-hidden="true" />
+            Marca activa
+          </span>
         </span>
       </div>
-      <nav className="nav" aria-label="Secciones">
-        <span className="label label-on-dark nav-title">Panel</span>
-        <ul>
-          {ROUTES.map((r) => (
-            <li key={r.id}>
-              <a href={r.hash} className="nav-link" aria-current={route === r.id ? "page" : undefined}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  {ICONS[r.id]}
-                </svg>
-                <span>{r.label}</span>
-                {r.id === "alertas" && activeAlerts ? (
-                  <span className="nav-badge" aria-label={`${activeAlerts} activas`}>{activeAlerts}</span>
-                ) : null}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <p className="sidebar-foot">Datos de ejemplo. Nada de lo que ves es real.</p>
+      <p className="sidebar-foot">Datos de ejemplo: nada de lo que ves es real.</p>
     </aside>
+  );
+}
+
+export function Topbar({
+  brandName,
+  section,
+  periodLabel,
+  pendingCount,
+  onMenu,
+}: {
+  brandName: string | null;
+  section: string;
+  periodLabel: string;
+  pendingCount: number | null;
+  onMenu: () => void;
+}) {
+  return (
+    <header className="topbar">
+      <button type="button" className="icon-btn menu-btn" onClick={onMenu} aria-label="Abrir menú">
+        <Icon name="menu" size={20} />
+      </button>
+      <nav className="crumbs" aria-label="Ubicación">
+        <ol>
+          <li>{brandName ?? "Tienda"}</li>
+          <li>{section}</li>
+          <li aria-current="page">{periodLabel}</li>
+        </ol>
+      </nav>
+      <div className="topbar-actions">
+        <a className="btn btn-ghost btn-sm" href="#/informes">
+          Ver informe
+        </a>
+        <a className="btn btn-dark btn-sm" href="#/bandeja">
+          Aprobar
+          {pendingCount ? (
+            <span className="btn-count" aria-label={`${pendingCount} pendientes`}>
+              {pendingCount}
+            </span>
+          ) : null}
+        </a>
+      </div>
+    </header>
   );
 }
 
