@@ -19,6 +19,9 @@ flowchart TD
   TC --> TS[TokenStore con token cifrado]
   PG --> BA[brand-api]
   BA --> BD[brand-dashboard]
+  BL[brand-login] --> SA[Supabase Auth enlace al email]
+  BL --> BA
+  BD --> BL
   FX[fixtureProvider sin VITE_API_URL] --> BD
   BD --> WEB[panel web en web/]
   WEB --> INB[bandeja: decisiones solo en memoria]
@@ -156,20 +159,47 @@ Worker que devuelve el `DashboardData` de una marca calculado con el núcleo. Fu
 
 Variables del Worker: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `ALLOWED_ORIGIN`, solo como secretos de Wrangler. Tests: `node --experimental-strip-types --test workers/api/`.
 
+### Ingreso por enlace al email (spec 011)
+
+Supabase Auth con enlace mágico y PKCE. El navegador habla solo con el Worker; el Worker llama a Supabase Auth con `SUPABASE_PUBLISHABLE_KEY` y lee `invites`/`brand_members` con la clave de servicio. Sin `SUPABASE_PUBLISHABLE_KEY` y `AUTH_REDIRECT_URL` las rutas `/auth/*` dan 404 y solo funciona el token por marca. Sin despliegue: activar Auth, cargar la URL de redirección, aplicar la 0004 y la primera invitación los hace una persona. Fuentes de cada endpoint y puntos abiertos: `docs/research/2026-12-08-supabase-auth-otp-pkce-jwks.md`.
+
+- `POST /auth/link {email, codeChallenge}`: siempre 200 con el mismo cuerpo; solo si el email tiene invitación llama a `/auth/v1/otp` con `create_user: true`.
+- `POST /auth/session {code, verifier}` y `POST /auth/refresh {refreshToken}`: canje PKCE y renovación; enlace vencido o sesión inválida, 401.
+- `POST /auth/logout` (Bearer JWT): revoca el refresh token (`scope=local`), 204.
+- `GET /api/me`: pasa las invitaciones sin usar del email a `brand_members` y devuelve `{ email, brands: [{ id, name, role }] }`. Con token de marca, su marca.
+- `GET /api/dashboard?…&brand=<id>`: con JWT, la marca sale de `resolveBrand` (ajena: 403 sin leer datos; varias sin `brand`: 400). Con token de marca, como en 010.
+- `Authorization: Bearer` con forma de JWT (tres segmentos) va a `verifyJwt`; cualquier otro, a `authenticate` (010, obsoleto, respaldo).
+
+| Pieza | Ruta |
+|---|---|
+| `verifyJwt` (ES256/RS256, `aud`, `exp`), `cachedJwks`, `resolveBrand`, `MemberStore`, `memoryMemberStore` | `workers/api/src/auth.ts` |
+| Llamadas a Supabase Auth (`AuthGateway`: `/otp`, `/token`, `/logout`) | `workers/api/src/gotrue.ts` |
+| `supabaseMemberStore` (PostgREST), `brandNames` | `workers/api/src/repo.ts` |
+| Rutas `/auth/*` y `/api/me` | `workers/api/src/index.ts` |
+| Alta de invitación (usuario con email confirmado + fila de `invites`) | `workers/api/src/invite.ts`, `scripts/invite-user.ts` |
+| Tests (prefijo del criterio de 011) | `workers/api/src/login.test.ts` |
+| Tablas `brand_members` e `invites` (RLS, una política de lectura propia cada una) | `db/migrations/0004_brand_members.sql` |
+| Ingreso local sin Supabase (el enlace sale por consola; JWT firmado con una clave efímera) | `workers/api/scripts/dev-server.ts` |
+
+Variables nuevas del Worker: `SUPABASE_PUBLISHABLE_KEY`, `AUTH_REDIRECT_URL`.
+
 ### Panel web (`web/`)
 
-Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Con `VITE_API_URL`, `apiProvider` pide los datos al API de la marca con el token pegado en la pantalla de acceso (guardado en `sessionStorage`); un 401 borra el token y vuelve a esa pantalla. Sin `VITE_API_URL`, el proveedor es el fixture sintético, que arma los datos de cualquier rango. Lo que llega marcado `source: "example"` se rotula "Ejemplo". Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
+Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Con `VITE_API_URL`, la entrada es el ingreso por email (`web/src/auth/`): pedir el enlace, canjear la vuelta, `/api/me`, selector si hay más de una marca; sesión, verificador PKCE y marca elegida en `localStorage`, vencida a los 7 días sin uso; un 401 renueva una vez y si no vuelve al ingreso; "Cambiar de marca" y "Cerrar sesión" en la barra lateral. De respaldo, "Entrar con el código": el token de la marca (010) en `sessionStorage`, que un 401 borra. Sin `VITE_API_URL`, el proveedor es el fixture sintético, que arma los datos de cualquier rango. Lo que llega marcado `source: "example"` se rotula "Ejemplo". Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
 
 Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas.
 
-La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. El único archivo de `web/src` que hace llamadas de red es `web/src/data/apiProvider.ts`.
+La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. Los únicos archivos de `web/src` que hacen llamadas de red son `web/src/data/apiProvider.ts` y `web/src/auth/client.ts`, y los dos hablan solo con el Worker.
 
 | Pieza | Ruta |
 |---|---|
 | Contrato `DashboardData` (módulos, agentes, acciones, evidencia, prioridad, informes) | `web/src/data/contract.ts` |
 | Proveedor y fixture sintético | `web/src/data/provider.ts`, `web/src/data/fixture.ts` |
 | Proveedor del API, elección por `VITE_API_URL` y token en `sessionStorage` | `web/src/data/apiProvider.ts` |
-| Pantalla de acceso | `web/src/screens/Acceso.tsx` |
+| Pantalla de acceso con el código de la marca (respaldo) | `web/src/screens/Acceso.tsx` |
+| Ingreso por email: cliente del Worker, PKCE, sesión, vuelta del enlace, pasos del flujo | `web/src/auth/{client,pkce,session,callback,flow}.ts` |
+| Pantallas de ingreso, "Entrando…" y selector de marca | `web/src/screens/Ingreso.tsx` |
+| Tests del ingreso (render de estados y flujo con fetch falso) | `web/src/auth/ingreso.test.tsx` |
 | Rótulo "Ejemplo" (`ExampleNote`, `isExample`) | `web/src/components/ExampleNote.tsx` |
 | Capturas del modo API (acceso, rechazo, datos sintéticos del servidor local) | `docs/screens/api-*.png`, `docs/screens/overflow-api.json`, `web/scripts/capture-api.mjs` |
 | Serie sintética y agregados por rango (el papel de la API) | `web/src/data/series.ts` |
