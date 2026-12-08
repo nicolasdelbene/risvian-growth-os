@@ -11,6 +11,8 @@ flowchart TD
   DC --> WR[weekly-report]
   WR --> LLM[Claude API via LlmClient]
   WR --> AD
+  DC --> BS[brand-data-store]
+  BS --> PG[(Postgres Supabase)]
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
@@ -22,7 +24,7 @@ Dos comandos que leen Tiendanube y Meta de una marca y normalizan:
 - Diario: calcula, arma el texto de una alerta y, solo con `--send`, lo entrega por Telegram (respaldo: email). Sin IA.
 - Semanal: calcula los hechos de la semana, la IA redacta el informe sobre esos hechos, un chequeo rechaza cualquier número que no esté en ellos (un reintento, después informe de plantilla) y, solo con `--send`, lo entrega por los mismos canales.
 
-Sin base de datos.
+La persistencia por marca (`brand-data-store`) existe como código y migración, sin base conectada.
 
 | Pieza | Ruta |
 |---|---|
@@ -46,7 +48,10 @@ Sin base de datos.
 | Corrida semanal (envoltorio; últimos 7 días completos; flag `--send`) | `scripts/weekly.ts` |
 | Casos sintéticos del informe semanal (entrada y `weeklyFacts` esperado) | `evals/cases/weekly/*.json` |
 | Variables de canales y del LLM (vacías) | `.env.example` |
-| Borrador del esquema Postgres (no aplicado) | `db/schema.sql` |
+| Migración Postgres (5 tablas, `brand_id`, RLS; no aplicada a ninguna base) | `db/migrations/0001_init.sql` |
+| Contrato `Repository` (todo método lleva `brandId`) | `src/repo/repository.ts` |
+| Implementaciones: memoria (tests) y Supabase por PostgREST con `fetch` inyectado | `src/repo/memory.ts`, `src/repo/supabase.ts` |
+| Sincronización de una marca (`syncBrand`: conectores, guardado, `sync_runs`) | `src/sync.ts` |
 | Tests (`node:test`, junto al código) | `src/**/*.test.ts` |
 
 Runtime: Node con `--experimental-strip-types`, sin dependencias. Los agentes futuros leen solo los tipos normalizados.
