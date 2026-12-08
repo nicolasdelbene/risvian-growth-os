@@ -1,0 +1,9 @@
+# Ejemplo: sin valores de secretos. Cargarlos con `wrangler secret put <NOMBRE>`.
+name = "risvian-tiendanube"
+main = "src/index.ts"
+compatibility_date = "2026-01-01"
+
+# Variables (solo nombres; los valores van como secretos):
+#   TN_CLIENT_ID      id de la app en Tiendanube
+#   TN_CLIENT_SECRET  secreto de la app (token y firma de webhooks)
+#   TOKEN_ENC_KEY     clave AES-256 en base64 (32 bytes)

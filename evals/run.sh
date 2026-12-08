@@ -73,5 +73,33 @@ s001_c7
 s001_c8
 s001_c9
 
+# ---- Spec 004 · conexión por botón y webhooks de privacidad de Tiendanube ----
+
+s004_c1() {
+  local out
+  if out=$(cd workers/tiendanube && $NODE --test 2>&1); then ok S004-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S004-C1; ev "$out"; fi
+}
+
+# Corre solo el test cuyo nombre empieza con el criterio (C2..C8) y exige que pase y que no se saltee.
+s004_test() {
+  local id="$1" c="$2" out
+  if out=$(cd workers/tiendanube && $NODE --test --test-name-pattern "^$c " src/worker.test.ts 2>&1) && printf '%s' "$out" | grep -qE '(ℹ|#) pass 1( |$)'; then
+    ok "$id"; ev "test $c: $(printf '%s\n' "$out" | grep -E '(ℹ|#) (pass|fail) ' | tr '\n' ' ')"
+  else ko "$id"; ev "$out"; fi
+}
+
+s004_c9() {
+  local f=workers/tiendanube/wrangler.toml
+  if [ ! -f "$f" ]; then ko S004-C9; ev "falta $f"; return; fi
+  # Solo se permiten name, main y compatibility_date como asignaciones; lo demás son comentarios.
+  if grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[[:space:]]*(name|main|compatibility_date)[[:space:]]*=' | grep -q .; then ko S004-C9; ev "wrangler.toml tiene líneas con valores inesperadas"; return; fi
+  if grep -qE 'EAA[A-Za-z0-9]{20,}|(SECRET|KEY|TOKEN)[A-Z_]*[[:space:]]*=[[:space:]]*"[^"]+"' "$f"; then ko S004-C9; ev "valor de secreto en wrangler.toml"; return; fi
+  ok S004-C9; ev "wrangler.toml existe y solo nombra variables en comentarios"
+}
+
+s004_c1
+for n in 2 3 4 5 6 7 8; do s004_test "S004-C$n" "C$n"; done
+s004_c9
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]
