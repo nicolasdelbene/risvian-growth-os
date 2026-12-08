@@ -65,10 +65,7 @@ a { color: inherit; }
 }
 .sidebar-top { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
 .logo-link { text-decoration: none; padding: 4px 8px; display: inline-flex; border-radius: var(--radius-sm); }
-.logo { display: inline-flex; align-items: center; gap: 10px; }
-.logo-tile { fill: var(--senal); }
-.logo-glyph { fill: none; stroke: var(--tinta); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-.logo-word { font-family: var(--font-display); font-weight: 600; font-size: 22px; letter-spacing: -0.03em; color: var(--papel); }
+.logo { display: block; height: 26px; width: auto; }
 .sidebar .sidebar-close { display: none; }
 @media (min-width: 1025px) {
   .shell[data-sidebar="oculto"] .sidebar { transform: translateX(-105%); visibility: hidden; }
