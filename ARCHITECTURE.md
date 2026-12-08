@@ -22,6 +22,11 @@ flowchart TD
   FX[fixtureProvider sin VITE_API_URL] --> BD
   BD --> WEB[panel web en web/]
   WEB --> INB[bandeja: decisiones solo en memoria]
+  CRON[cron diario 11:00 UTC] --> DR[daily-run]
+  DR --> DC
+  DR --> AL
+  DR --> AD
+  DR --> BS
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
@@ -87,6 +92,31 @@ Runtime: Node con `--experimental-strip-types`, sin dependencias. Los agentes fu
 Canales: se activan los que tengan sus variables completas (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`; `RESEND_API_KEY` + `EMAIL_FROM` + `EMAIL_TO`), Telegram primero. Sin `--send` no se llama a ningún canal.
 
 IA: `ANTHROPIC_API_KEY` + `LLM_MODEL` (opcional `LLM_MAX_TOKENS`). El modelo nunca está escrito en el código. La IA recibe solo `formatFacts(weeklyFacts(...))`; si la IA no responde o su texto no pasa `verify` dos veces, el informe sale de `templateReport`.
+## Proceso diario (`workers/daily/`)
+
+Cloudflare Worker con tarea programada (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados y entrega el aviso por los canales de `brands.notify`. Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
+
+| Pieza | Ruta |
+|---|---|
+| Orquestación por marca (`runAllBrands`, `redact`) | `workers/daily/src/run.ts` |
+| Cifrado AES-GCM (`encryptCredential`, `decryptCredential`) y `loadBrandCredentials` | `workers/daily/src/credentials.ts` |
+| Lecturas de servicio que cruzan marcas (`BrandDirectory`: marcas activas, credenciales, estado) | `workers/daily/src/directory.ts` |
+| `supabaseSentStore` sobre `sent_alerts` (hash SHA-256 con Web Crypto) | `workers/daily/src/store.ts` |
+| Canales por marca (`buildNotifiers`) y texto de reconexión (`reconnectText`) | `workers/daily/src/notify.ts` |
+| PostgREST mínimo compartido | `workers/daily/src/rest.ts` |
+| `scheduled` y `GET /health` | `workers/daily/src/index.ts` |
+| Carga de credenciales desde `.env` (`seedBrandCredentials`) y su envoltorio | `workers/daily/src/seed.ts`, `scripts/seed-brand-credentials.ts` |
+| Migración: `brand_credentials`, `sent_alerts`, `brands.active`, `brands.notify` | `db/migrations/0002_credentials_and_sent.sql` |
+| Configuración de ejemplo sin valores | `workers/daily/wrangler.toml` |
+
+Error de autorización: los conectores lanzan `HttpError` con el estado (`src/connectors/http.ts`); 401 y 403 marcan la credencial `needs_reconnect` y mandan un aviso de reconexión por día. `sync_runs` queda `error` igual.
+
+`brands.notify`: `{"telegram": {"chatId": "..."}, "email": {"to": "..."}}`. Claves de canal en el Worker: `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`. Base y cifrado: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `CRED_ENC_KEY` (32 bytes en base64).
+
+`SentStore` acepta métodos síncronos o asíncronos; `deliver` los espera y, si el registro del envío falla, no prueba el canal de respaldo.
+
+Tests: `node --experimental-strip-types --test workers/daily/`.
+
 ## Worker de Tiendanube (`workers/tiendanube/`)
 
 Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin dependencias. `fetch` y el almacenamiento se inyectan; nada está desplegado.

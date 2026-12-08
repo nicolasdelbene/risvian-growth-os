@@ -173,6 +173,48 @@
 **Por qué**: la misma campaña aparece en la prioridad y en la tabla de campañas; los tres números tienen que coincidir. Es dato sintético.
 **La invalidaría**: que las alertas pasen a salir de la misma serie por código.
 
+## 2026-12-08 · [proceso-diario] `brands.notify` guarda solo destinos; las claves de los canales son del Worker
+
+**Qué se decide**: `brands.notify = {"telegram": {"chatId": "..."}, "email": {"to": "..."}}`, cada canal opcional, Telegram primero. `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY` y `EMAIL_FROM` son secretos o variables del Worker, compartidos por todas las marcas.
+**Por qué**: el bot y la cuenta de Resend son de la agencia; lo que cambia por marca es a quién se avisa. Guardar claves en una columna `jsonb` legible por el rol de la marca las expondría.
+**La invalidaría**: que una marca necesite su propio bot o su propio remitente.
+
+## 2026-12-08 · [proceso-diario] Error de autorización es un `HttpError` 401 o 403 de un conector
+
+**Qué se decide**: `fetchOrders` y `fetchAdDays` lanzan `HttpError` con el estado HTTP (`src/connectors/http.ts`); `isAuthError` es verdadero solo con 401 o 403. Un 400 de Meta con código 190 (token vencido) no se clasifica: queda como falla común.
+**Por qué**: la spec nombra 401/403. Leer el cuerpo de Meta para el código 190 agrega parseo de errores sin evidencia real de qué devuelve hoy. ❓ Cierra la persona con un token vencido real.
+**La invalidaría**: una prueba real donde Meta devuelve 400/190 para un token vencido.
+
+## 2026-12-08 · [proceso-diario] Un aviso de reconexión por marca y día, con texto fijo que nombra las fuentes
+
+**Qué se decide**: texto `Risvian: no pude leer los datos de <Meta|Tiendanube|Tiendanube y Meta> de <nombre>: el permiso venció o fue revocado.` + `Volvé a conectar la cuenta para que el aviso diario siga llegando.` Se entrega con `deliver` y `sent_alerts`, así el mismo texto sale una vez por día. Una lectura buena vuelve la credencial a `ok`.
+**Por qué**: el texto estable reutiliza la idempotencia de la spec 002 sin estado nuevo. No lleva token, cuenta ni destino.
+**La invalidaría**: que el aviso deba llevar un enlace de reconexión, que hoy no existe.
+
+## 2026-12-08 · [entrega] `SentStore` acepta métodos asíncronos y el registro del envío va fuera del respaldo
+
+**Qué se decide**: `has` y `add` devuelven valor o promesa; `deliver` los espera. Si `add` falla después de enviar, el error sube y no se prueba el canal siguiente.
+**Por qué**: `sent_alerts` vive en la base y no se puede leer en forma síncrona. Con `add` dentro del `try`, una base caída habría reenviado el aviso por email.
+**La invalidaría**: que el estado de enviados vuelva a ser solo local.
+
+## 2026-12-08 · [proceso-diario] Las lecturas que cruzan marcas viven en `BrandDirectory`, no en `Repository`
+
+**Qué se decide**: `listActiveBrands`, `listCredentials` y `setCredentialStatus` están en `workers/daily/src/directory.ts`. `Repository` no cambia. `loadBrandCredentials(client, key, brandId)` lleva la marca como tercer argumento.
+**Por qué**: `Repository` tiene la regla "todo método lleva brandId"; listar marcas la rompe. Cargar por marca deja aislada la falla de descifrado de una marca.
+**La invalidaría**: que el panel necesite listar marcas con el rol de una marca.
+
+## 2026-12-08 · [proceso-diario] La detección corre solo con Meta leído en esa corrida y sobre días completos
+
+**Qué se decide**: si la lectura de Meta falla, no se detecta ni se avisa. Con lectura buena, `detect` recibe los `ad_days` guardados con fecha anterior a hoy (UTC). La alerta se guarda con id `spend-without-purchases:<día>`. Credenciales faltantes o que no se descifran dejan `sync_runs` en `error` sin aviso.
+**Por qué**: con datos viejos el mismo aviso se repetiría cada día; el día en curso tiene gasto parcial y compras sin atribuir, igual que en `scripts/run-daily.ts`. Una fila por tipo y día no duplica en la segunda corrida. `sync_runs` sí suma una fila por corrida: es el registro de corridas.
+**La invalidaría**: que se sumen alertas que dependan de Tiendanube.
+
+## 2026-12-08 · [datos] `brands.active` nace en `false` y las credenciales usan su propia clave `CRED_ENC_KEY`
+
+**Qué se decide**: la migración 0002 agrega `active boolean not null default false` y `notify jsonb not null default '{}'`. El cifrado es AES-256-GCM, `base64(iv || cifrado)` como en `workers/tiendanube`, con `CRED_ENC_KEY`.
+**Por qué**: una marca no entra al proceso diario hasta que la persona la activa con sus destinos cargados. La spec nombra `CRED_ENC_KEY`; unificarla con `TOKEN_ENC_KEY` (004) y `TOKEN_KEY` (007) queda abierto. ❓ Cierra la persona.
+**La invalidaría**: que se unifique el almacenamiento de tokens de 004 y 007 en `brand_credentials`.
+
 ## 2026-12-08 · [contrato] Lo que no sale de datos reales lleva `source: "example"` por ítem y el panel pone una nota "Ejemplo" por pantalla
 
 **Qué se decide**: `ModuleInfo`, `AgentInfo`, `ActionItem`, `WeeklyPriority`, `ReportItem`, `paidGrowth` y `storeConversion` aceptan `source?: "example"`; KPIs, serie, alertas y avisos no lo llevan nunca. El Worker lo agrega; el fixture local no. Cada pantalla con algo marcado muestra arriba una nota con el chip "Ejemplo" (`ExampleNote`); en la Prioridad la nota queda sobre la prioridad y la cola, no sobre los indicadores reales.

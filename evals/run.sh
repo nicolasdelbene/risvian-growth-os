@@ -435,6 +435,49 @@ s008_c7() {
 s008_c7
 s008_c8
 
+# ---- Spec 009 · proceso diario automático ----
+
+s009_c1() {
+  local out
+  if out=$($NODE --test workers/daily/ 2>&1); then ok S009-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S009-C1; ev "$out"; fi
+}
+
+s009_c8() {
+  local sql=db/migrations/0002_credentials_and_sent.sql t good=1
+  [ -f "$sql" ] || { ko S009-C8; ev "falta $sql"; return; }
+  for t in brand_credentials sent_alerts; do
+    grep -qiE "^create table $t \(" "$sql" || { good=0; ev "falta la tabla $t"; }
+    grep -qiE "^alter table $t enable row level security;" "$sql" || { good=0; ev "falta RLS en $t"; }
+    awk -v t="$t" 'tolower($0) ~ "^create table "t" " {f=1} f && /^  brand_id uuid not null references brands/ {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta brand_id en $t"; }
+  done
+  [ "$(grep -ciE '^create policy [a-z_]+ on sent_alerts$' "$sql")" = 1 ] || { good=0; ev "sent_alerts debe tener una política por marca"; }
+  if grep -iE 'policy' "$sql" | grep -vE '^[[:space:]]*--' | grep -qi 'brand_credentials'; then good=0; ev "brand_credentials no debe tener políticas"; fi
+  grep -qiE '^alter table brands add column active boolean' "$sql" || { good=0; ev "falta brands.active"; }
+  grep -qiE '^alter table brands add column notify jsonb' "$sql" || { good=0; ev "falta brands.notify"; }
+  if [ "$good" = 1 ]; then ok S009-C8; ev "brand_credentials y sent_alerts con brand_id y RLS; sin política en brand_credentials; brands.active y brands.notify"; else ko S009-C8; fi
+}
+
+s009_c9() {
+  local good=1 f=workers/daily/wrangler.toml
+  [ -f "$f" ] || { ko S009-C9; ev "falta $f"; return; }
+  grep -qE '^crons[[:space:]]*=[[:space:]]*\["0 11 \* \* \*"\]' "$f" || { good=0; ev "no declara el cron de las 11:00 UTC"; }
+  grep -qE '^\[triggers\]' "$f" || { good=0; ev "falta [triggers]"; }
+  grep -iE '^[[:space:]]*[A-Za-z_]*(SECRET|TOKEN|KEY|PASSWORD)[A-Za-z_]*[[:space:]]*=' "$f" && { good=0; ev "asigna un secreto"; }
+  grep -E 'EAA[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|sb_secret_|=[[:space:]]*"[A-Za-z0-9+/=_-]{24,}"' "$f" && { good=0; ev "valor con forma de secreto"; }
+  grep -E '=[[:space:]]*"[^"]+"' "$f" | grep -vE '^(name|main|compatibility_date)[[:space:]]*=' | grep -q . && { good=0; ev "una variable trae valor"; }
+  if [ "$good" = 1 ]; then ok S009-C9; ev "$f declara crons = [\"0 11 * * *\"] y ninguna variable trae valor"; else ko S009-C9; fi
+}
+
+s009_c1
+s002_test S009-C2 workers/daily/src/daily.test.ts 2 '^C2 '
+s002_test S009-C3 workers/daily/src/daily.test.ts 2 '^C3 '
+s002_test S009-C4 workers/daily/src/daily.test.ts 1 '^C4 '
+s002_test S009-C5 workers/daily/src/daily.test.ts 1 '^C5 '
+s002_test S009-C6 workers/daily/src/daily.test.ts 1 '^C6 '
+s002_test S009-C7 workers/daily/src/daily.test.ts 1 '^C7 '
+s009_c8
+s009_c9
+
 # ---- Spec 010 · API de la marca y panel con datos reales ----
 
 S010_TEST=workers/api/src/api.test.ts

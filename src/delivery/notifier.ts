@@ -20,17 +20,19 @@ export async function deliver(
   opts: { today: string },
 ): Promise<DeliverResult> {
   if (text === null) return { sent: false, skipped: "sin-texto", failed: [] };
-  if (store.has(opts.today, text)) return { sent: false, skipped: "ya-enviado", failed: [] };
+  if (await store.has(opts.today, text)) return { sent: false, skipped: "ya-enviado", failed: [] };
   if (notifiers.length === 0) throw new Error("No hay canales configurados");
   const failed: string[] = [];
   for (const n of notifiers) {
     try {
       await n.send(text);
-      store.add(opts.today, text);
-      return { sent: true, via: n.name, failed };
     } catch {
       failed.push(n.name);
+      continue;
     }
+    // Fuera del try: si el registro falla, el error sube y no se reenvía por el canal de respaldo.
+    await store.add(opts.today, text);
+    return { sent: true, via: n.name, failed };
   }
   throw new Error(`Fallaron todos los canales: ${failed.join(", ")}`);
 }

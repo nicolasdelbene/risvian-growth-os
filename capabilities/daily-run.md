@@ -1,0 +1,93 @@
+# Daily run
+
+```mermaid
+flowchart TD
+  CR[cron 11:00 UTC] --> LB[marcas activas]
+  LB --> CRED{credenciales completas y descifradas?}
+  CRED -- no --> ERR[sync_runs error, sigue la próxima marca]
+  CRED -- si --> SY[syncBrand: Tiendanube y Meta]
+  SY --> AU{401 o 403?}
+  AU -- si --> NR[credencial needs_reconnect]
+  NR --> RC[aviso de reconexion, una vez por dia]
+  RC --> MT
+  AU -- no --> MT{Meta leido hoy?}
+  MT -- no --> FIN[sin deteccion]
+  MT -- si --> DT[detect sobre dias completos]
+  DT --> TX{hay alerta?}
+  TX -- no --> FIN
+  TX -- si --> SV[alerts: una fila por dia]
+  SV --> DL[deliver con sent_alerts]
+```
+
+## Purpose
+Correr cada día, para cada marca activa, la sincronización, la detección de gasto sin compras y el aviso, con cada marca aislada, sin reenviar en el mismo día y sin exponer secretos.
+
+## Requirements
+
+### Requirement: Las credenciales se guardan cifradas con AES-GCM
+`encryptCredential` SHALL devolver un valor que no contiene el secreto en claro, `decryptCredential` SHALL recuperar el original con la misma clave y SHALL lanzar error con otra clave.
+Evals: S009-C1, S009-C2
+
+#### Scenario: Otra clave
+- WHEN se descifra con una clave distinta a la del cifrado
+- THEN `decryptCredential` lanza error AND el mensaje no contiene el secreto
+
+### Requirement: Una marca que falla no frena a las demás
+`runAllBrands` SHALL correr cada marca activa por separado, SHALL dejar `ok` en `sync_runs` a las que leen bien y `error` a la que falla, sea por un conector o por credenciales faltantes.
+Evals: S009-C3
+
+#### Scenario: Tres marcas, una con Meta caído
+- WHEN Meta responde 500 para una de tres marcas
+- THEN las otras dos quedan `ok` con sus filas guardadas AND la fallida queda `error` en `sync_runs`
+
+### Requirement: La alerta se guarda y se envía una sola vez por día
+`runAllBrands` SHALL guardar la alerta detectada en `alerts` con una fila por marca, tipo y día, y SHALL enviarla una vez por día según `sent_alerts`; al día siguiente con el mismo texto SHALL enviarla de nuevo.
+Evals: S009-C4
+
+#### Scenario: Dos corridas el mismo día
+- WHEN el proceso corre dos veces el mismo día con la misma alerta
+- THEN el canal recibe un solo envío AND no cambian las filas de `alerts`, `orders`, `ad_days` ni `sent_alerts`
+
+#### Scenario: Día siguiente
+- WHEN el proceso corre al día siguiente con la misma alerta
+- THEN el aviso se envía otra vez
+
+### Requirement: Sin alertas no se envía nada
+`runAllBrands` SHALL no llamar a ningún canal ni escribir en `alerts` ni en `sent_alerts` cuando la detección no encuentra nada.
+Evals: S009-C5
+
+#### Scenario: Campañas con compras
+- WHEN todas las campañas tienen compras
+- THEN ningún canal recibe envíos
+
+### Requirement: Una credencial rechazada pide reconexión una vez por día
+`runAllBrands` SHALL marcar `needs_reconnect` la credencial cuya fuente responde 401 o 403, SHALL enviar un único aviso de reconexión por marca y día, y SHALL volver la credencial a `ok` cuando la fuente vuelve a leer bien.
+Evals: S009-C6
+
+#### Scenario: Meta responde 401
+- WHEN Meta responde 401 en dos corridas del mismo día
+- THEN la credencial de Meta queda `needs_reconnect` AND se envía un solo aviso de reconexión
+
+### Requirement: Ningún secreto aparece en la salida
+`runAllBrands` SHALL producir logs, resultados, errores y filas de `sync_runs` y `alerts` sin tokens, claves ni destinos, aunque los errores de red o las respuestas los contengan.
+Evals: S009-C7
+
+#### Scenario: Fallas que arrastran el token
+- WHEN un conector falla con el token en el mensaje y los canales fallan con la clave en el mensaje
+- THEN ni los logs ni los resultados contienen esos valores
+
+### Requirement: La migración separa credenciales del rol de marca
+`db/migrations/0002_credentials_and_sent.sql` SHALL crear `brand_credentials` y `sent_alerts` con `brand_id` y RLS habilitado, SHALL dar a `sent_alerts` una política por marca y SHALL dejar `brand_credentials` sin política.
+Evals: S009-C8
+
+#### Scenario: Lectura con el rol de marca
+- WHEN el rol de una marca consulta `brand_credentials`
+- THEN RLS sin política no devuelve filas
+
+### Requirement: El Worker declara el cron sin secretos
+`workers/daily/wrangler.toml` SHALL declarar `crons = ["0 11 * * *"]` y SHALL nombrar los secretos solo en comentarios, sin valores.
+Evals: S009-C9
+
+#### Scenario: Lectura del archivo
+- WHEN se revisa `wrangler.toml`
+- THEN el cron está declarado AND ninguna variable trae valor

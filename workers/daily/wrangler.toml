@@ -1,0 +1,14 @@
+# Ejemplo sin valores. Los secretos se cargan con `wrangler secret put`, nunca acá:
+#   SUPABASE_SERVICE_KEY, CRED_ENC_KEY, TELEGRAM_BOT_TOKEN, RESEND_API_KEY
+# Los destinos de cada marca (chat de Telegram, email) viven en `brands.notify`, no en el Worker.
+name = "risvian-daily"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+SUPABASE_URL = ""
+EMAIL_FROM = ""
+
+[triggers]
+# Proceso diario: sincroniza, detecta y avisa (11:00 UTC, 08:00 en Argentina).
+crons = ["0 11 * * *"]
