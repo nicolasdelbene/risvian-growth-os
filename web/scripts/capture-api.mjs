@@ -55,6 +55,8 @@ const SCREENS = [
   ["alertas", "#/alertas"],
   ["historial", "#/historial"],
   ["bandeja", "#/bandeja"],
+  // Barra lateral oculta por la persona (en escritorio; a 375 px es el menú desplegable de siempre).
+  ["resumen-menu-oculto", "#/resumen", async () => { await evaluate("localStorage.setItem('risvian.sidebar', 'oculto')"); await send("Page.reload"); await sleep(500); }],
 ];
 
 const overflow = {};
@@ -63,7 +65,7 @@ for (const width of WIDTHS) {
   await send("Emulation.setDeviceMetricsOverride", base);
   await send("Page.navigate", { url: BASE });
   await sleep(500);
-  await evaluate("sessionStorage.clear()");
+  await evaluate("sessionStorage.clear(); localStorage.clear()");
   for (const [name, hash, prep] of SCREENS) {
     if (prep) {
       await send("Page.navigate", { url: `${BASE}${hash}` });

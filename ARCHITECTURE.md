@@ -170,6 +170,8 @@ Variables del Worker: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `ALLOWED_ORIGIN`, 
 
 Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Con `VITE_API_URL`, `apiProvider` pide los datos al API de la marca con el token pegado en la pantalla de acceso (guardado en `sessionStorage`); un 401 borra el token y vuelve a esa pantalla. Sin `VITE_API_URL`, el proveedor es el fixture sintético, que arma los datos de cualquier rango. Lo que llega marcado `source: "example"` se rotula "Ejemplo". Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
 
+Barra lateral fija; en escritorio la persona la oculta o la muestra y la elección queda en `localStorage` (`risvian.sidebar`); bajo 1024 px es un menú desplegable.
+
 Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas.
 
 La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. El único archivo de `web/src` que hace llamadas de red es `web/src/data/apiProvider.ts`.
