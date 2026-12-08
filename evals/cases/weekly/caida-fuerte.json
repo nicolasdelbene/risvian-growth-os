@@ -1,0 +1,38 @@
+{
+  "synthetic": true,
+  "description": "Caída fuerte: ventas -60% (umbral -30%), totales con centavos y una campaña con dígitos en el nombre.",
+  "input": {
+    "range": { "from": "2026-11-23", "to": "2026-11-29" },
+    "orders": [
+      { "id": "s6-1", "createdAt": "2026-11-24T10:00:00Z", "status": "paid", "total": 18000.5, "currency": "ARS" },
+      { "id": "s6-2", "createdAt": "2026-11-28T10:00:00Z", "status": "paid", "total": 17999.5, "currency": "ARS" },
+      { "id": "s6-3", "createdAt": "2026-11-16T10:00:00Z", "status": "paid", "total": 30000, "currency": "ARS" },
+      { "id": "s6-4", "createdAt": "2026-11-18T10:00:00Z", "status": "paid", "total": 30000, "currency": "ARS" },
+      { "id": "s6-5", "createdAt": "2026-11-21T10:00:00Z", "status": "paid", "total": 30000, "currency": "ARS" }
+    ],
+    "adDays": [
+      { "date": "2026-11-24", "campaignId": "c1", "campaignName": "Navidad 2x1", "spend": 6000, "purchases": 2, "currency": "ARS" },
+      { "date": "2026-11-25", "campaignId": "c2", "campaignName": "Marca", "spend": 3000, "purchases": 2, "currency": "ARS" },
+      { "date": "2026-11-19", "campaignId": "c1", "campaignName": "Navidad 2x1", "spend": 9000, "purchases": 6, "currency": "ARS" }
+    ]
+  },
+  "expected": {
+    "range": { "from": "2026-11-23", "to": "2026-11-29" },
+    "previousRange": { "from": "2026-11-16", "to": "2026-11-22" },
+    "currency": "ARS",
+    "sales": 36000,
+    "previousSales": 90000,
+    "salesChangePct": -60,
+    "paidOrders": 2,
+    "spend": 9000,
+    "previousSpend": 9000,
+    "spendChangePct": 0,
+    "purchases": 4,
+    "efficiency": 4,
+    "previousEfficiency": 10,
+    "cpa": 2250,
+    "bestCampaign": { "name": "Marca", "spend": 3000, "purchases": 2, "cpa": 1500 },
+    "worstCampaign": { "name": "Navidad 2x1", "spend": 6000, "purchases": 2, "cpa": 3000 },
+    "strongDrop": true
+  }
+}
