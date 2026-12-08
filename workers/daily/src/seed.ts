@@ -1,4 +1,4 @@
-import { encryptCredential } from "./credentials.ts";
+import { encryptCredential } from "../../../src/crypto/credentials.ts";
 import { rest } from "./rest.ts";
 
 export const SEED_VARS = [

@@ -1,7 +1,7 @@
 ---
 spec: 012
 type: feature
-status: aprobada
+status: implementada
 agent: complete-spec
 depends_on: 009, 010, 004, 007
 ---
@@ -50,3 +50,19 @@ Sin cambios de capacidades (spec de operación).
 ## Cierre
 
 `status: implementada`, spec en `specs/done/`, `ARCHITECTURE.md` actualizado, trailer `Listo-para-merge: si`.
+
+## Evidencia
+
+`evals/run.sh`: 91 pasan · 0 fallan (2026-12-08). Chequeos S012-C1 a S012-C7:
+
+- C1: 4 `wrangler.toml` con `name`, `main` y `compatibility_date`, sin valores de secretos.
+- C2: cron `0 11 * * *` en `daily`; assets `./dist` en `web`; `.wrangler/` ignorado.
+- C3: `deploy.sh all --dry-run` sale 0, lista las 5 piezas, el `wrangler` falso del PATH nunca se llamó.
+- C4: sin `VITE_API_URL`, sale 1 con `falta la variable obligatoria VITE_API_URL (pieza web)`; no imprime valores.
+- C5: 11 secretos del manual cruzados con `wrangler.toml`/código, y los declarados en cada `wrangler.toml` están en el manual.
+- C6: `docs/research/2026-12-08-cloudflare-workers-assets.md` trae las URLs de Cloudflare.
+- C7: `.env` no versionado; sin valores con forma de clave en los archivos de despliegue. En el worktree no hay `.env`, así que la comparación de valores se ejecuta con 0 valores; corre completa donde exista `.env`.
+
+Cambio a un chequeo previo: S004-C9 ahora admite `[[routes]]`, `pattern` y `zone_name` en `workers/tiendanube/wrangler.toml` (la spec 012 pide rutas); sigue prohibiendo valores de secretos.
+
+Abiertos declarados en `docs/deploy.md`: `workers/meta/src/index.ts` sin export `default` (no desplegable hasta una spec nueva); `tiendanube` con tokens en memoria; límites del plan gratis no verificados.

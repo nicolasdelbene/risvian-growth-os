@@ -215,6 +215,133 @@
 **Por qué**: una marca no entra al proceso diario hasta que la persona la activa con sus destinos cargados. La spec nombra `CRED_ENC_KEY`; unificarla con `TOKEN_ENC_KEY` (004) y `TOKEN_KEY` (007) queda abierto. ❓ Cierra la persona.
 **La invalidaría**: que se unifique el almacenamiento de tokens de 004 y 007 en `brand_credentials`.
 
+## 2026-12-08 · [contrato] Lo que no sale de datos reales lleva `source: "example"` por ítem y el panel pone una nota "Ejemplo" por pantalla
+
+**Qué se decide**: `ModuleInfo`, `AgentInfo`, `ActionItem`, `WeeklyPriority`, `ReportItem`, `paidGrowth` y `storeConversion` aceptan `source?: "example"`; KPIs, serie, alertas y avisos no lo llevan nunca. El Worker lo agrega; el fixture local no. Cada pantalla con algo marcado muestra arriba una nota con el chip "Ejemplo" (`ExampleNote`); en la Prioridad la nota queda sobre la prioridad y la cola, no sobre los indicadores reales.
+**Por qué**: un campo opcional no rompe las pantallas ni los tests de 008 y deja que cada ítem diga lo suyo cuando algunos pasen a ser reales; un chip por tarjeta repetía el rótulo decenas de veces en la Bandeja. El fixture sin marcas conserva las capturas de 008.
+**La invalidaría**: que una pantalla mezcle ítems reales y de ejemplo en la misma lista: ahí el rótulo tiene que ir por ítem.
+
+## 2026-12-08 · [panel] El acceso es pegar el token de la marca; vive en `sessionStorage` y un 401 lo borra y vuelve a la pantalla de acceso
+
+**Qué se decide**: con `VITE_API_URL` y sin token, el panel muestra la pantalla de acceso (campo de contraseña, "Entrar"). Errores: campo vacío ("Pegá el código…") y rechazado ("Ese código no funciona…"), este después de un 401 del API. Una falla de red o un 5xx se muestran en la pantalla con el estado de error y "Reintentar", sin borrar el token. El `brandId` del panel no viaja: la marca sale del token. No hay botón de salir: el token muere al cerrar la pestaña.
+**Por qué**: la spec pide una pantalla mínima; validar el token con el mismo pedido de datos evita un endpoint más. `sessionStorage` acota la exposición a una pestaña.
+**La invalidaría**: el login por email o varios usuarios por marca (fuera de alcance de 010).
+
+## 2026-12-08 · [api] Las alertas reales salen de `detect` evaluado día por día y agrupado en episodios
+
+**Qué se decide**: para cada día del rango con datos de anuncios se corre `detect` sobre los 7 días que terminan ahí, con la regla del proceso diario (`minSpend: 10`, `windowDays: 7`, copiada de `src/delivery/daily.ts`). Los días seguidos en que una campaña dispara son un episodio: `date` es el primero; `status` es `activa` si dispara el último día con datos del rango y si no `resuelta`; nunca `ignorada`. `days` es la racha de días con gasto y sin compras hasta el último día del episodio. `severity` sale de la parte del gasto de la ventana que se llevó la campaña: 25 % o más `alta`, 10 % o más `media`, menos `baja`. `action` es un texto fijo por severidad.
+**Por qué**: la tabla `alerts` guarda solo el texto del aviso, sin campaña, gasto ni días; recalcular con la regla del núcleo da los campos del contrato sin parsear texto. Como la regla exige 7 días sin compras, la racha no distingue gravedad; la parte del gasto sí.
+**La invalidaría**: que el proceso diario (spec 009) guarde las alertas con sus campos; entonces se leen de la base. También que la regla del núcleo cambie de ventana: la copia de `ALERT_RULE` tiene que seguirla.
+
+## 2026-12-08 · [api] Los avisos del historial salen de la tabla `alerts`, en hora de Argentina y sin canal
+
+**Qué se decide**: cada fila de `alerts` es un aviso: título la primera línea del texto, resumen el resto, hora `created_at` en UTC−3. `NoticeItem.channel` pasa a opcional (y admite `telegram`); el Worker no lo manda porque la base no lo registra y el panel no muestra chip de canal.
+**Por qué**: inventar el canal sería un dato falso presentado como real. Argentina no tiene horario de verano.
+**La invalidaría**: que la base registre el canal de cada envío (spec 009 con `sent_alerts`).
+
+## 2026-12-08 · [contrato] `KpiCard.value` y `deltaPct` aceptan `null`
+
+**Qué se decide**: un divisor cero da `null` en el valor (eficiencia, costo por compra) o en la variación (período anterior en cero o vacío). El panel muestra "—" y "Sin período anterior para comparar".
+**Por qué**: la spec pide `null` ante divisor cero; un 0 o un 100 % serían números falsos.
+**La invalidaría**: nada previsible.
+
+## 2026-12-08 · [api] El Worker lee la base con su propio `ApiRepository`, sin ampliar `Repository`
+
+**Qué se decide**: `workers/api/src/repo.ts` define `ApiRepository` (tres listados del núcleo más `getBrand`) y un `AccessStore` aparte para `brand_access`, con implementación en memoria y por PostgREST. `src/repo/repository.ts` no cambia.
+**Por qué**: la spec 009 amplía `Repository` en paralelo; tocarlo acá garantizaba un conflicto. Separar el acceso del repositorio de datos deja probar que un 401 no lee datos.
+**La invalidaría**: que 009 se mergee con un `getBrand` o equivalente: entonces `ApiRepository` pasa a ser un `Pick` de `Repository`.
+
+## 2026-12-08 · [evals] `S008-C5` admite red solo en `web/src/data/apiProvider.ts`
+
+**Qué se decide**: el chequeo de "sin llamadas de red en `web/src`" excluye ese único archivo; el requisito de `brand-dashboard` se modifica con el mismo texto.
+**Por qué**: la spec 010 pide un proveedor que llame al API desde el front; el resto del panel sigue sin red y el test de la bandeja sigue espiando `fetch`.
+**Reemplaza a**: la regla de 008 "web/src no hace llamadas de red".
+**La invalidaría**: un segundo archivo del front que necesite red.
+
+## 2026-12-08 · [api] Paid Growth y Store Conversion siguen siendo de ejemplo
+
+**Qué se decide**: el Worker devuelve las métricas y tablas de esos dos módulos del fixture, marcadas `source: "example"`.
+**Por qué**: `ad_days` no guarda ventas atribuidas por campaña (la eficiencia por campaña no se puede calcular) y no hay visitas ni embudo en la base. La spec solo exige reales KPIs, serie, alertas e historial.
+**La invalidaría**: que Meta y Tiendanube sumen esos datos a la base.
+
+## 2026-12-08 · [base] La migración de acceso es la 0003 y no hay 0002 en esta rama
+
+**Qué se decide**: `db/migrations/0003_brand_access.sql`, como dice la spec; la 0002 la escribe la spec 009.
+**Por qué**: dos specs en paralelo; numerar por spec evita el choque de nombres.
+**La invalidaría**: que 009 no se mergee: entonces habría que renumerar antes de aplicar.
+
+## 2026-12-08 · [conectores] Un solo módulo de cifrado de credenciales; el descifrado reconoce los dos formatos guardados
+
+**Qué se decide**: `src/crypto/credentials.ts` es la única implementación de AES-256-GCM. Cifra en `base64(iv || cifrado)` por defecto y en `<iv>.<cifrado>` si se pide `"dotted"` (Meta lo pide, para no cambiar lo guardado). Descifra los dos. La clave llega por parámetro; `CRED_ENC_KEY`, `TOKEN_ENC_KEY` y `TOKEN_KEY` siguen separadas.
+**Por qué**: tres copias podían divergir; los dos formatos ya existen en datos guardados y cambiarlos exigiría migrar. Unificar las claves queda fuera de alcance y no se toca.
+**La invalidaría**: que se unifique el almacenamiento de tokens en `brand_credentials` y se migre a un solo formato.
+
+## 2026-12-08 · [conectores] El 400 con código 190 de Meta es credencial rechazada; `fetchOrders` cubre el día final
+
+**Qué se decide**: `isAuthError` (alias `isAuthRejected`) devuelve verdadero para 401, 403 y 400 con `error.code` 190, con cualquier subcódigo. `fetchOrders` manda `created_at_max` como `<to>T23:59:59` cuando `to` es una fecha sola.
+**Por qué**: la documentación de Meta define 190 como token vencido o revocado pero no fija el estado HTTP (abierto en `docs/research/2026-12-08-meta-error-190.md`). Con solo la fecha, el límite era el comienzo del día y se perdían los pedidos del último día.
+**La invalidaría**: que Meta devuelva el 190 con un estado distinto de 400, o que Tiendanube interprete `T23:59:59` sin zona de otro modo que el esperado (❓ la zona horaria de la tienda no está verificada).
+
+## 2026-12-08 · [informe-semanal] La clave de la semana es el lunes `YYYY-MM-DD` de la semana lunes a domingo anterior, en UTC
+
+**Qué se decide**: `previousWeek(now)` devuelve `{from: lunes, to: domingo}` de la última semana completa antes del día de `now` (UTC); `reports.week_start` es ese lunes, tipo `date`. Una corrida tardía (martes, reintento manual) informa la misma semana.
+**Por qué**: la spec fija lunes a domingo en UTC y la clave `brand_id + week_start`; tomar la semana completa anterior y no "los últimos 7 días" hace que cualquier corrida de esa semana caiga sobre la misma fila. Se descartó guardar el número ISO de semana: un `date` se compara y se lee sin cálculo.
+**La invalidaría**: que la semana pase a medirse en la zona horaria de la marca.
+
+## 2026-12-08 · [informe-semanal] `reports.facts` guarda `WeeklyFacts` sin formato
+
+**Qué se decide**: `facts jsonb` es el objeto `weeklyFacts(...)` tal cual (números, `null` donde el divisor es cero, campos en camelCase). El texto formateado no se guarda: sale de `formatFacts(facts)`.
+**Por qué**: los números calculados por código son la fuente; el panel (spec 010 en adelante) puede formatearlos con la misma función y verificar el texto contra ellos. Se descartó guardar `FormattedFacts`: son cadenas, no se pueden graficar ni comparar.
+**La invalidaría**: que el panel necesite los hechos en otra forma o que `WeeklyFacts` cambie de campos sin migración de datos.
+
+## 2026-12-08 · [informe-semanal] La semana sin ventas ni gasto es una fila `status = 'skipped'` en `reports`
+
+**Qué se decide**: `reports.status` es `generated` o `skipped`. `skipped` (ventas cobradas y gasto en cero) lleva `body`, `source` y `sent_at` nulos y `facts` guardados; un `check` de la tabla lo exige. La fila bloquea la semana: una segunda corrida no regenera ni envía.
+**Por qué**: "queda registro skipped" necesita persistir, y la misma fila da la idempotencia sin estado aparte. Se descartó `source = 'skipped'` (mezcla de dónde salió el texto con si lo hay) y se descartó registrarlo solo en el log (se pierde y no frena una segunda corrida).
+**La invalidaría**: que una semana vacía deba avisarse a la marca.
+
+## 2026-12-08 · [informe-semanal] El semanal sincroniza la marca antes de calcular y no informa si la sincronización falla
+
+**Qué se decide**: `runWeeklyForAllBrands` corre su propio `syncBrand` por marca; con `sync_runs` en `error` la marca queda `error` en el resultado y el log, sin fila en `reports`. No marca `needs_reconnect` ni manda aviso de reconexión: eso queda en el diario.
+**Por qué**: el diario y el semanal disparan a la misma hora del lunes; el domingo recién queda completo en la base cuando termina el diario, y leer la base sin sincronizar compite con él. Informar con datos a medias daría números falsos. Se descartó mover el cron semanal (la spec fija lunes 11:00 UTC) y se descartó informar igual con lo guardado.
+**La invalidaría**: que el cron semanal se mueva a una hora posterior al diario; entonces puede leer la base sin sincronizar.
+
+## 2026-12-08 · [informe-semanal] `reports.sent_at` es el estado de enviado del informe; no usa `sent_alerts`
+
+**Qué se decide**: el informe se guarda antes de enviarse; `deliver` recibe un `SentStore` cuyo `add` escribe `sent_at`. Fila con `sent_at`: no se reenvía. Fila sin `sent_at` (todos los canales fallaron): la corrida siguiente de la misma semana reenvía el texto guardado sin regenerarlo.
+**Por qué**: la clave de la spec es `brand_id + week_start`, no el hash del texto; un texto de IA distinto en un reintento escaparía a `sent_alerts`. Guardar antes de enviar evita perder un texto ya pagado al modelo.
+**La invalidaría**: que se pida reenviar un informe a pedido de la marca.
+
+## 2026-12-08 · [informe-semanal] Sin cliente del modelo se llama a `templateReport` directo; `source` se traduce a `ai`/`template`
+
+**Qué se decide**: sin `ANTHROPIC_API_KEY` o sin `LLM_MODEL` el Worker no arma cliente y guarda `templateReport(weeklyFacts(...))`; con cliente usa `weeklyReport` (spec 006) sin cambios. `weeklyReport` devuelve `ia`/`plantilla`; la tabla guarda `ai`/`template` como nombra la spec.
+**Por qué**: es el mismo texto que `weeklyReport` devuelve cuando la IA falla, sin dos intentos simulados ni problemas falsos en el resultado. Se descartó pasar un cliente que siempre falla.
+**La invalidaría**: que `weeklyReport` cambie su salida de plantilla.
+
+## 2026-12-08 · [informe-semanal] El cron semanal es `0 11 * * MON` y el despacho exige la expresión exacta
+
+**Qué se decide**: `wrangler.toml` declara `crons = ["0 11 * * *", "0 11 * * MON"]`; `pickJob` compara `event.cron` con esas dos cadenas y cualquier otra no corre nada (una línea de log). El chequeo S009-C9 pasa a exigir que el cron diario esté en el arreglo, no que sea el único.
+**Por qué**: en Cloudflare el día 1 es domingo (developers.cloudflare.com/workers/configuration/cron-triggers, leído el 2026-12-08); `MON` no se confunde. `controller.cron` trae la expresión que disparó el evento. S009-C9 exigía un arreglo de un solo elemento y la spec 013 manda agregar el segundo.
+**La invalidaría**: que Cloudflare cambie la numeración o el contenido de `controller.cron`.
+
+## 2026-12-08 · [datos] La migración del informe semanal es `0005_reports.sql`, con hueco en 0003
+
+**Qué se decide**: el archivo se llama como lo nombra la spec. 0004 está reservado por la spec 011; 0003 queda sin usar en esta rama.
+**Por qué**: la spec y su eval nombran 0005; renumerar abriría un cruce con la spec 011. ❓ Si 0003 nunca llega, lo decide la persona al aplicar.
+**La invalidaría**: que se adopte otra convención de numeración de migraciones.
+
+## 2026-12-08 · [despliegue] El panel va como Worker con assets y `api`, `tiendanube` y `meta` comparten `api.risvian.com`
+
+**Qué se decide**: el panel es un Worker con assets estáticos en modo SPA sobre `app.risvian.com`; los otros tres Workers se reparten `api.risvian.com` por ruta; `daily` queda sin ruta.
+**Por qué**: una sola herramienta y un solo comando (`wrangler deploy`) para las cinco piezas; las rutas de OAuth y webhooks ya son disjuntas. La documentación consultada no compara Workers con Pages (`docs/research/2026-12-08-cloudflare-workers-assets.md`).
+**La invalidaría**: que Cloudflare deje de admitir assets en el plan gratis, o que dos Workers necesiten la misma ruta.
+
+## 2026-12-08 · [despliegue] Las variables no secretas obligatorias se leen del entorno y viajan con `--var`
+
+**Qué se decide**: `SUPABASE_URL`, `META_APP_ID` y `VITE_API_URL` no se escriben en ningún archivo del repo; `scripts/deploy.sh` las exige y las pasa con `--var` (como se desplegó `risvian-daily`).
+**Por qué**: el repo es público y el chequeo de la spec 012 prohíbe valores de `.env` versionados.
+**La invalidaría**: que el repo pase a ser privado y convenga fijar las URLs en `[vars]`.
+
 ## 2026-12-08 · [analista-ads] Los umbrales por defecto de las reglas v1 son 10, 1, 1,5, 2, 25%, 30% y 3
 
 **Qué se decide**: `DEFAULT_THRESHOLDS` en `src/agents/ads-analyst/rules.ts`: `minSpend` 10 · `minSpendCpaMultiple` 1 · `cpaMultiple` 1,5 · `minPurchasesForBest` 2 · `lowSpendSharePct` 25 · `dropPct` 30 · `minPreviousPurchases` 3. Cada uno se cambia por `params.thresholds`.
@@ -271,6 +398,6 @@
 
 ## 2026-12-08 · [analista-ads] La migración del agente es la 0006 y `scripts/analyze-ads.ts` analiza los últimos 7 días completos
 
-**Qué se decide**: el archivo se llama `0006_recommendations.sql` como pide la spec, aunque no existen 0003 a 0005. El script lee la misma ventana que `scripts/weekly.ts` (7 días completos y los 7 previos), usa IA solo si están `ANTHROPIC_API_KEY` y `LLM_MODEL`, y con `--save` exige `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` y `BRAND_ID`, sumadas vacías a `.env.example`.
-**Por qué**: la spec 011 ya reserva `0004_brand_members.sql`, así que los números siguen a las specs y no al orden de merge; 0003 y 0005 quedan sin dueño conocido (🔍). Sin credenciales del modelo la spec pide plantilla, no un error.
+**Qué se decide**: el archivo se llama `0006_recommendations.sql` como pide la spec. El script lee la misma ventana que `scripts/weekly.ts` (7 días completos y los 7 previos), usa IA solo si están `ANTHROPIC_API_KEY` y `LLM_MODEL`, y con `--save` exige `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` y `BRAND_ID`, sumadas vacías a `.env.example`.
+**Por qué**: los números siguen a las specs y no al orden de merge: 0003 es de la spec 010, 0005 de la 013 y la spec 011 reserva `0004_brand_members.sql`. Sin credenciales del modelo la spec pide plantilla, no un error.
 **La invalidaría**: que la herramienta de migraciones exija números contiguos.
