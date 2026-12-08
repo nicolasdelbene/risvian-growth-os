@@ -1,0 +1,33 @@
+{
+  "synthetic": true,
+  "description": "Divisor cero: semana previa vacía y gasto sin compras; variaciones y costo por compra quedan en null, nunca Infinity.",
+  "input": {
+    "range": { "from": "2026-11-23", "to": "2026-11-29" },
+    "orders": [
+      { "id": "s4-1", "createdAt": "2026-11-25T10:00:00Z", "status": "paid", "total": 5000, "currency": "ARS" },
+      { "id": "s4-2", "createdAt": "2026-11-20T10:00:00Z", "status": "pending", "total": 3000, "currency": "ARS" }
+    ],
+    "adDays": [
+      { "date": "2026-11-24", "campaignId": "c1", "campaignName": "Prueba nueva", "spend": 2000, "purchases": 0, "currency": "ARS" }
+    ]
+  },
+  "expected": {
+    "range": { "from": "2026-11-23", "to": "2026-11-29" },
+    "previousRange": { "from": "2026-11-16", "to": "2026-11-22" },
+    "currency": "ARS",
+    "sales": 5000,
+    "previousSales": 0,
+    "salesChangePct": null,
+    "paidOrders": 1,
+    "spend": 2000,
+    "previousSpend": 0,
+    "spendChangePct": null,
+    "purchases": 0,
+    "efficiency": 2.5,
+    "previousEfficiency": null,
+    "cpa": null,
+    "bestCampaign": null,
+    "worstCampaign": null,
+    "strongDrop": false
+  }
+}

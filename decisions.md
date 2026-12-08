@@ -22,3 +22,45 @@
 **Qué se decide**: `runDaily` recibe `fetch`, el cargador de datos, el store y el log por parámetro; el script le pasa los reales.
 **Por qué**: el criterio "sin `--send` no llama a ningún canal" solo se puede probar sin red si la corrida es inyectable; el script no lo permite.
 **La invalidaría**: que la corrida pase a un runtime que no sea un script de Node.
+
+## 2026-12-08 · [informe] Los números del informe se escriben en formato es-AR fijo, hecho a mano
+
+**Qué se decide**: plata `$ 125.430` sin centavos; eficiencia con dos decimales y coma (`3,81`); variaciones enteras con signo (`-42%`, `+18%`, `0%`); fechas `23/11`; lo que no se puede calcular dice `sin dato`. El formato vive en `src/report/facts.ts`, sin `Intl`.
+**Por qué**: la spec pide verificar los números "con formato local" sin fijar el formato; uno solo y determinístico hace que la verificación compare texto exacto, y escribirlo a mano evita que los datos de ICU de cada runtime cambien separadores (por ejemplo, `1234` sin punto).
+**La invalidaría**: una marca fuera de Argentina, o que la dueña lea mejor los montos con centavos.
+
+## 2026-12-08 · [informe] La semana previa es el rango de igual largo inmediatamente anterior
+
+**Qué se decide**: `previousRange({from, to})` es la misma cantidad de días que termina el día antes de `from`; el script usa los últimos 7 días completos (`hoy-7` a `hoy-1`).
+**Por qué**: la spec pide "variación contra la semana previa" sin definirla; el rango contiguo de igual largo compara lo mismo y no depende de en qué día de la semana corre.
+**La invalidaría**: querer semanas calendario (lunes a domingo) para alinear con cómo la marca piensa sus ventas.
+
+## 2026-12-08 · [informe] Caída fuerte es una baja de ventas cobradas de 30% o más
+
+**Qué se decide**: `strongDrop` es `true` cuando la variación de ventas cobradas contra la semana previa es menor o igual a `STRONG_DROP_PCT = -30`; sin ventas la semana previa es `false`.
+**Por qué**: la spec nombra el caso "caída fuerte" sin umbral; 30% es una caída que en una marca chica no explica el ruido semanal normal y ya justifica revisar tienda y pagos antes que anuncios.
+**La invalidaría**: que la persona, con semanas reales, vea alarmas de más o de menos con ese umbral.
+
+## 2026-12-08 · [informe] Mejor campaña es la de menor costo por compra; peor solo existe con dos o más campañas
+
+**Qué se decide**: entre campañas con gasto, la mejor es la de menor costo por compra entre las que compraron (empate: más compras); la peor, con dos o más campañas, es la de más gasto sin compras o, si todas compraron, la de mayor costo por compra; nunca la misma que la mejor.
+**Por qué**: la spec pide mejor y peor campaña sin criterio; el costo por compra es la métrica que la dueña ya usa en la alerta diaria, y con una sola campaña llamarla "peor" no dice nada.
+**La invalidaría**: que el valor de cada compra varíe tanto entre campañas que importe más el retorno que el costo por compra.
+
+## 2026-12-08 · [informe] La verificación compara números escritos y además exige 180 palabras y una sola acción final
+
+**Qué se decide**: `verify` extrae cada número del texto (`\d+([.,]\d+)*`, sin signo, `$` ni `%`) y lo exige textual entre los números de los hechos formateados, incluidos fechas y nombres de campañas; además rechaza más de 180 palabras y un texto cuya última línea no sea la única que empieza con `Acción prioritaria:`.
+**Por qué**: la spec pide fallar ante un número que no esté en los hechos y fija la voz (180 palabras, una sola acción final) sin decir quién la controla; chequear la forma en el mismo paso hace que un texto de la IA que la rompa caiga en el reintento o en la plantilla igual que un número inventado.
+**La invalidaría**: que la IA escriba números con palabras ("el doble") para esquivar el chequeo, o que el rechazo por forma dispare la plantilla en la mayoría de las semanas reales.
+
+## 2026-12-08 · [informe] La IA recibe los hechos ya formateados, la voz como system y el motivo del rechazo en el reintento
+
+**Qué se decide**: `system` lleva la voz y las reglas fijas; el mensaje lleva solo `formatFacts(...)` como JSON. El reintento agrega la lista de problemas del primer intento. Si la IA lanza error, cuenta como intento fallido y termina en la plantilla.
+**Por qué**: darle los números ya escritos como se van a verificar es lo que hace posible que los copie exactos; decirle qué número se rechazó hace útil el único reintento; un error de la API no debe dejar a la dueña sin informe.
+**La invalidaría**: que un modelo con salida estructurada haga más confiable pedir el texto con huecos y rellenarlos por código.
+
+## 2026-12-08 · [informe] El cliente Claude no tiene modelo por defecto y sus errores no repiten nada de la respuesta
+
+**Qué se decide**: `claudeClient` exige `LLM_MODEL` y `ANTHROPIC_API_KEY` y falla nombrando la variable; `max_tokens` por defecto 1024 (`LLM_MAX_TOKENS` lo cambia); `anthropic-version: 2023-06-01`; los errores son `LLM: no se pudo conectar`, `LLM: la API respondió <estado>` o `LLM: respuesta sin texto`.
+**Por qué**: la spec prohíbe escribir nombres de modelo fuera de la configuración y exige no filtrar la clave; un error que solo dice el estado HTTP no puede filtrar lo que la API devuelva en el cuerpo.
+**La invalidaría**: necesitar el motivo del error de la API para diagnosticar fallas reales.

@@ -1,0 +1,37 @@
+{
+  "synthetic": true,
+  "description": "Una sola campaña: es la mejor y no hay peor (no hay con qué compararla); semana igual a la previa.",
+  "input": {
+    "range": { "from": "2026-11-23", "to": "2026-11-29" },
+    "orders": [
+      { "id": "s5-1", "createdAt": "2026-11-23T10:00:00Z", "status": "paid", "total": 10000, "currency": "ARS" },
+      { "id": "s5-2", "createdAt": "2026-11-26T10:00:00Z", "status": "paid", "total": 12500, "currency": "ARS" },
+      { "id": "s5-3", "createdAt": "2026-11-18T10:00:00Z", "status": "paid", "total": 22500, "currency": "ARS" }
+    ],
+    "adDays": [
+      { "date": "2026-11-23", "campaignId": "c1", "campaignName": "Única campaña", "spend": 2500, "purchases": 1, "currency": "ARS" },
+      { "date": "2026-11-24", "campaignId": "c1", "campaignName": "Única campaña", "spend": 2500, "purchases": 1, "currency": "ARS" },
+      { "date": "2026-11-25", "campaignId": "c1", "campaignName": "Única campaña", "spend": 2500, "purchases": 1, "currency": "ARS" },
+      { "date": "2026-11-18", "campaignId": "c1", "campaignName": "Única campaña", "spend": 7500, "purchases": 2, "currency": "ARS" }
+    ]
+  },
+  "expected": {
+    "range": { "from": "2026-11-23", "to": "2026-11-29" },
+    "previousRange": { "from": "2026-11-16", "to": "2026-11-22" },
+    "currency": "ARS",
+    "sales": 22500,
+    "previousSales": 22500,
+    "salesChangePct": 0,
+    "paidOrders": 2,
+    "spend": 7500,
+    "previousSpend": 7500,
+    "spendChangePct": 0,
+    "purchases": 3,
+    "efficiency": 3,
+    "previousEfficiency": 3,
+    "cpa": 2500,
+    "bestCampaign": { "name": "Única campaña", "spend": 7500, "purchases": 3, "cpa": 2500 },
+    "worstCampaign": null,
+    "strongDrop": false
+  }
+}
