@@ -388,10 +388,10 @@ s008_vitest() {
 
 s008_c5() {
   local hits
-  # Spec 010: el único archivo de web/src que habla con la red es el proveedor del API.
-  hits=$(grep -rnE '\bfetch\(|XMLHttpRequest|new WebSocket|sendBeacon|EventSource' web/src --include='*.ts' --include='*.tsx' | grep -vE '\.test\.tsx?:|^web/src/data/apiProvider\.ts:' || true)
-  if [ -n "$hits" ]; then ko S008-C5; ev "llamadas de red en web/src fuera de apiProvider.ts: $hits"; return; fi
-  s008_vitest S008-C5 src/screens/bandeja.test.tsx "aprobar/rechazar se reflejan en la cola de Prioridad, fetch/XHR espiados sin llamadas; web/src sin APIs de red fuera de apiProvider.ts"
+  # Spec 010: el proveedor del API habla con la red. Spec 011: también el cliente del ingreso por email.
+  hits=$(grep -rnE '\bfetch\(|XMLHttpRequest|new WebSocket|sendBeacon|EventSource' web/src --include='*.ts' --include='*.tsx' | grep -vE '\.test\.tsx?:|^web/src/data/apiProvider\.ts:|^web/src/auth/client\.ts:' || true)
+  if [ -n "$hits" ]; then ko S008-C5; ev "llamadas de red en web/src fuera de apiProvider.ts y auth/client.ts: $hits"; return; fi
+  s008_vitest S008-C5 src/screens/bandeja.test.tsx "aprobar/rechazar se reflejan en la cola de Prioridad, fetch/XHR espiados sin llamadas; web/src sin APIs de red fuera de apiProvider.ts y auth/client.ts"
 }
 
 s008_c8() {
@@ -546,6 +546,89 @@ s002_test S010-C6 "$S010_TEST" 1 '^C6 '
 s010_c7
 s008_vitest S010-C8 src/data/apiProvider.test.tsx "apiProvider con fetch falso: datos válidos, 401 a la pantalla de acceso, falla de red con reintento, fixture sin VITE_API_URL"
 s002_test S010-C9 "$S010_TEST" 1 '^C9 '
+
+# ---- Spec 011 · login por enlace al email (Supabase Auth) ----
+
+S011_TEST=workers/api/src/login.test.ts
+
+s011_c1() {
+  local out bad=0 s f
+  for f in "$S011_TEST" web/src/auth/ingreso.test.tsx; do [ -f "$f" ] || { bad=1; ev "falta $f"; }; done
+  if ! out=$($NODE --test workers/api/ 2>&1); then bad=1; ev "workers/api: $out"; else ev "workers/api: $(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; fi
+  s003_web || { ko S011-C1; ev "no se pudo instalar web/node_modules"; return; }
+  for s in build typecheck test; do
+    if ! out=$(cd web && npm run "$s" 2>&1); then bad=1; ev "npm run $s falló: $out"; fi
+  done
+  if [ "$bad" = 0 ]; then ok S011-C1; ev "web/: build, typecheck y test exit 0; $(printf '%s\n' "$out" | grep -E '^ +Tests ' | tr -s ' ')"; else ko S011-C1; fi
+}
+
+# C5: brand_members e invites con RLS y exactamente una política cada una.
+s011_c5() {
+  local sql=db/migrations/0004_brand_members.sql good=1 t n
+  [ -f "$sql" ] || { ko S011-C5; ev "falta $sql"; return; }
+  for t in brand_members invites; do
+    grep -qiE "^create table $t \(" "$sql" || { good=0; ev "falta la tabla $t"; }
+    grep -qiE "^alter table $t enable row level security;" "$sql" || { good=0; ev "falta RLS en $t"; }
+    n=$(grep -ciE "^create policy [a-z_]+ on $t\$" "$sql")
+    [ "$n" = 1 ] || { good=0; ev "$t tiene $n políticas, se esperaba 1"; }
+  done
+  for c in user_id brand_id role; do
+    awk 'tolower($0) ~ /^create table brand_members / {f=1; next} f && /^\);/ {exit} f {print}' "$sql" | grep -qE "^[[:space:]]+$c[[:space:]]" || { good=0; ev "brand_members sin $c"; }
+  done
+  for c in email brand_id role created_at used_at; do
+    awk 'tolower($0) ~ /^create table invites / {f=1; next} f && /^\);/ {exit} f {print}' "$sql" | grep -qE "^[[:space:]]+$c[[:space:]]" || { good=0; ev "invites sin $c"; }
+  done
+  grep -qE 'using \(user_id = \(select auth\.uid\(\)\)\)' "$sql" || { good=0; ev "la política de brand_members no limita a las filas propias"; }
+  if [ "$good" = 1 ]; then ok S011-C5; ev "brand_members (user_id, brand_id, role) e invites (email, brand_id, role, created_at, used_at): RLS y una política cada una"; else ko S011-C5; fi
+}
+
+# C6: el bundle no lleva la clave de servicio ni el secreto JWT, aunque estén en el entorno del build;
+# tampoco los valores de esas variables si existe .env (sin imprimirlos), ni una VITE_ con nombre de secreto.
+s011_c6() {
+  local tmp out bad=0 d hits vals val n=0 envf
+  local c_service="canary-service-key-no-debe-aparecer-011" c_jwt="canary-jwt-secret-no-debe-aparecer-011" c_secret="canary-secret-key-no-debe-aparecer-011"
+  s003_web || { ko S011-C6; ev "no se pudo instalar web/node_modules"; return; }
+  tmp=$(mktemp -d)
+  if ! out=$(cd web && SUPABASE_SERVICE_KEY="$c_service" SUPABASE_JWT_SECRET="$c_jwt" SUPABASE_SECRET_KEY="$c_secret" VITE_API_URL="https://api.ejemplo.test" npx vite build --outDir "$tmp/api" --emptyOutDir 2>&1); then bad=1; ev "$out"; fi
+  for d in "$tmp/api" web/dist; do
+    [ -d "$d" ] || { bad=1; ev "no existe $d"; continue; }
+    hits=$(grep -rlE "SUPABASE_SERVICE_KEY|SUPABASE_JWT_SECRET|SUPABASE_SECRET_KEY|service_role|$c_service|$c_jwt|$c_secret|sb_secret_[A-Za-z0-9]+|eyJ[A-Za-z0-9_-]{20,}" "$d" 2>/dev/null)
+    if [ -n "$hits" ]; then bad=1; ev "patrón de clave o secreto en: $hits"; fi
+  done
+  grep -rqF "api.ejemplo.test" "$tmp/api" || { bad=1; ev "el build con VITE_API_URL no la incluye"; }
+  if [ -f .env ]; then
+    vals=$(grep -E '^[A-Za-z_]*(SERVICE|SECRET|JWT)[A-Za-z_]*=' .env | sed 's/^[A-Za-z_]*=//' | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      n=$((n + 1))
+      if grep -rqF -e "$val" "$tmp/api" web/dist 2>/dev/null; then bad=1; ev "un valor secreto de .env aparece en el bundle"; fi
+    done <<< "$vals"
+  fi
+  for envf in .env web/.env web/.env.local web/.env.production; do
+    [ -f "$envf" ] || continue
+    if grep -qE '^VITE_[A-Za-z_]*(SERVICE|SECRET|JWT)' "$envf"; then bad=1; ev "$envf define una VITE_ con nombre de secreto: Vite la metería en el bundle"; fi
+  done
+  rm -rf "$tmp"
+  if [ "$bad" = 0 ]; then ok S011-C6; ev "build con canarios de SUPABASE_SERVICE_KEY, SUPABASE_JWT_SECRET y SUPABASE_SECRET_KEY y web/dist: sin nombres, canarios ni patrones de clave; valores secretos de .env revisados: $n"; else ko S011-C6; fi
+}
+
+# C8: el token por marca sigue autenticando con el ingreso configurado, y la suite de 010 sigue verde.
+s011_c8() {
+  local out good=1
+  out=$( (s002_test S011-C8 "$S011_TEST" 1 '^C8 ') 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S011-C8' || { good=0; ev "$out"; }
+  out=$($NODE --test "$S010_TEST" 2>&1) || { good=0; ev "$S010_TEST: $out"; }
+  if [ "$good" = 1 ]; then ok S011-C8; ev "token por marca con login configurado: 200 con su marca, /api/me con su marca, token desconocido 401; $S010_TEST completo en verde"; else ko S011-C8; fi
+}
+
+s011_c1
+s002_test S011-C2 "$S011_TEST" 5 '^C2 '
+s002_test S011-C3 "$S011_TEST" 1 '^C3 '
+s002_test S011-C4 "$S011_TEST" 1 '^C4 '
+s011_c5
+s011_c6
+s008_vitest S011-C7 src/auth/ingreso.test.tsx "render del ingreso: inicial, enviado, error, enlace vencido, selector; sesión vencida por 7 días vuelve al ingreso"
+s011_c8
 
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

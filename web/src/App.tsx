@@ -3,7 +3,12 @@ import { routeTitle, Sidebar, Topbar } from "./components/Layout.tsx";
 import { PeriodFilter, periodLabel, type PeriodState } from "./components/PeriodFilter.tsx";
 import type { DashboardData } from "./data/contract.ts";
 import { PERIODS } from "./data/periods.ts";
-import { chooseProvider, clearToken, readToken, saveToken } from "./data/apiProvider.ts";
+import { ApiError, chooseProvider, clearToken, createApiProvider, readToken, saveToken } from "./data/apiProvider.ts";
+import { cleanCallbackUrl, parseCallback } from "./auth/callback.ts";
+import { createAuthClient, type MyBrand } from "./auth/client.ts";
+import { completeCallback, logout, refreshSession, requestLink, resume, type FlowDeps, type IngresoState, type Landing } from "./auth/flow.ts";
+import { clearSession, loadSession, readBrand, saveBrand, touchSession, type KV } from "./auth/session.ts";
+import { IngresandoView, IngresoView, MarcasView } from "./screens/Ingreso.tsx";
 import type { DataProvider } from "./data/provider.ts";
 import { activeAlerts } from "./lib/alerts.ts";
 import { applyDecisions, decide, pending, undo, type Decision, type Decisions } from "./lib/queue.ts";
@@ -73,57 +78,216 @@ export function isUnauthorized(state: Load<unknown>): boolean {
 export interface AppConfig {
   /** `VITE_API_URL`. Sin ella el panel usa el fixture sintético. */
   apiUrl?: string;
-  /** Dónde queda el token de acceso: `sessionStorage` en el navegador. */
-  storage: Pick<Storage, "getItem" | "setItem" | "removeItem">;
+  /** Dónde queda el token de acceso de la marca (spec 010): `sessionStorage` en el navegador. */
+  storage: KV;
+  /** Dónde queda la sesión del ingreso por email (spec 011): `localStorage`. Sin él, `storage`. */
+  persistent?: KV;
   fetch?: typeof fetch;
+  /** Reloj en milisegundos. */
+  now?: () => number;
+  /** La URL con la que abrió el panel: trae la vuelta del enlace del email. */
+  href?: string;
+  /** Saca de la barra de direcciones los parámetros de la vuelta. */
+  replaceUrl?: (url: string) => void;
 }
 
-/** Con API y sin token muestra la pantalla de acceso; un 401 borra el token y vuelve a ella. */
+export type View =
+  | { kind: "fixture" }
+  | { kind: "token" }
+  | { kind: "acceso"; error: AccessError | null }
+  | { kind: "ingreso"; state: IngresoState; email?: string; busy?: boolean }
+  | { kind: "ingresando" }
+  | { kind: "marcas"; brands: MyBrand[] }
+  | { kind: "panel"; brand: MyBrand; brands: MyBrand[]; gen: number };
+
+/** La primera pantalla, sin esperar a la red: decide con lo guardado y con la URL de la vuelta. */
+export function initialView(config: AppConfig): View {
+  if (!config.apiUrl) return { kind: "fixture" };
+  if (readToken(config.storage)) return { kind: "token" };
+  const cb = config.href ? parseCallback(config.href) : null;
+  if (cb?.kind === "error") return { kind: "ingreso", state: "vencido" };
+  if (cb) return { kind: "ingresando" };
+  const s = loadSession(config.persistent ?? config.storage, (config.now ?? Date.now)());
+  if (s.status === "expired") return { kind: "ingreso", state: "sesion-vencida" };
+  return s.status === "active" ? { kind: "ingresando" } : { kind: "ingreso", state: "inicial" };
+}
+
+const fromLanding = (l: Landing): View =>
+  l.screen === "panel" ? { kind: "panel", brand: l.brand, brands: l.brands, gen: 0 } : l.screen === "marcas" ? { kind: "marcas", brands: l.brands } : { kind: "ingreso", state: l.state };
+
+/**
+ * Con API: ingreso por enlace al email (o, de respaldo, el token de la marca de 010). Sin API: fixture.
+ * Un 401 con sesión intenta renovarla una vez; si no puede, vuelve al ingreso con "Tu sesión venció".
+ */
 export function App({ config }: { config: AppConfig }) {
-  const [token, setToken] = useState<string | null>(() => (config.apiUrl ? readToken(config.storage) : null));
-  const [accessError, setAccessError] = useState<AccessError | null>(null);
-  const tokenRef = useRef(token);
-  tokenRef.current = token;
-  const { mode, provider } = useMemo(
-    () => chooseProvider(config.apiUrl, { getToken: () => tokenRef.current, fetch: config.fetch }),
+  const [view, setView] = useState<View>(() => initialView(config));
+  const kv = config.persistent ?? config.storage;
+  const now = config.now ?? Date.now;
+  const flow = useMemo<FlowDeps | null>(
+    () => (config.apiUrl ? { client: createAuthClient({ baseUrl: config.apiUrl, fetch: config.fetch }), storage: kv, now } : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [config.apiUrl, config.fetch],
   );
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
-  if (mode === "api" && !token) {
-    return (
-      <AccesoView
-        error={accessError}
-        onSubmit={(t) => {
-          saveToken(config.storage, t);
-          setAccessError(null);
-          setToken(t);
-        }}
-      />
-    );
-  }
-  return (
-    <Panel
-      key={token ?? "fixture"}
-      provider={provider}
-      onUnauthorized={() => {
-        clearToken(config.storage);
-        setAccessError("rechazado");
-        setToken(null);
-      }}
-    />
+  // Vuelta del enlace o sesión guardada: se resuelve una sola vez al abrir. El código del enlace sirve una
+  // vez, así que el guardia evita el segundo canje del doble efecto de StrictMode.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!flow || started.current) return;
+    started.current = true;
+    const cb = config.href ? parseCallback(config.href) : null;
+    if (cb && config.href) config.replaceUrl?.(cleanCallbackUrl(config.href));
+    if (viewRef.current.kind !== "ingresando") return;
+    void (cb ? completeCallback(flow, cb) : resume(flow)).then((l) => setView(fromLanding(l)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow]);
+
+  const tokenProvider = useMemo(
+    () => chooseProvider(config.apiUrl, { getToken: () => readToken(config.storage), fetch: config.fetch }).provider,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [config.apiUrl, config.fetch],
   );
+  const sessionProvider = useMemo<DataProvider | null>(() => {
+    if (!config.apiUrl) return null;
+    const api = createApiProvider({
+      baseUrl: config.apiUrl,
+      fetch: config.fetch,
+      getToken: () => {
+        const s = loadSession(kv, now());
+        return s.status === "active" ? s.session.accessToken : null;
+      },
+      getBrand: () => readBrand(kv),
+    });
+    return {
+      async load(brandId, range) {
+        if (loadSession(kv, now()).status !== "active") throw new ApiError("no-autorizado", "Tu sesión venció.");
+        const data = await api.load(brandId, range);
+        touchSession(kv, now());
+        return data;
+      },
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.apiUrl, config.fetch]);
+
+  const logoutNow = useCallback(() => {
+    if (flow) void logout(flow);
+    setView({ kind: "ingreso", state: "inicial" });
+  }, [flow]);
+
+  switch (view.kind) {
+    case "fixture":
+      return <Panel key="fixture" provider={tokenProvider} onUnauthorized={() => undefined} />;
+    case "acceso":
+      return (
+        <AccesoView
+          error={view.error}
+          onSubmit={(t) => {
+            saveToken(config.storage, t);
+            setView({ kind: "token" });
+          }}
+        />
+      );
+    case "token":
+      return (
+        <Panel
+          key="token"
+          provider={tokenProvider}
+          onUnauthorized={() => {
+            clearToken(config.storage);
+            setView({ kind: "acceso", error: "rechazado" });
+          }}
+        />
+      );
+    case "ingresando":
+      return <IngresandoView />;
+    case "ingreso":
+      return (
+        <IngresoView
+          key={view.state}
+          state={view.state}
+          email={view.email}
+          busy={view.busy}
+          onSubmit={(email) => {
+            if (!flow) return;
+            setView({ kind: "ingreso", state: view.state, email, busy: true });
+            void requestLink(flow, email).then((state) => setView({ kind: "ingreso", state, email }));
+          }}
+          onReset={() => setView({ kind: "ingreso", state: "inicial" })}
+          onUseToken={() => setView({ kind: "acceso", error: null })}
+        />
+      );
+    case "marcas":
+      return (
+        <MarcasView
+          brands={view.brands}
+          onLogout={logoutNow}
+          onPick={(b) => {
+            saveBrand(kv, b.id);
+            setView({ kind: "panel", brand: b, brands: view.brands, gen: 0 });
+          }}
+        />
+      );
+    case "panel":
+      return (
+        <Panel
+          key={`${view.brand.id}-${view.gen}`}
+          provider={sessionProvider as DataProvider}
+          account={{
+            onLogout: logoutNow,
+            onSwitchBrand: view.brands.length > 1 ? () => setView({ kind: "marcas", brands: view.brands }) : undefined,
+          }}
+          onForbidden={() => {
+            if (!flow) return;
+            setView({ kind: "ingresando" });
+            void resume(flow).then((l) => setView(fromLanding(l)));
+          }}
+          onUnauthorized={() => {
+            if (!flow) return;
+            const current = view;
+            void refreshSession(flow).then((ok) => {
+              // Una renovación por montaje del panel: si el token nuevo también da 401, la sesión no sirve.
+              if (ok && current.gen < 1) setView({ ...current, gen: current.gen + 1 });
+              else {
+                clearSession(kv);
+                setView({ kind: "ingreso", state: "sesion-vencida" });
+              }
+            });
+          }}
+        />
+      );
+  }
 }
 
-function Panel({ provider, onUnauthorized }: { provider: DataProvider; onUnauthorized: () => void }) {
+export interface Account {
+  onLogout: () => void;
+  onSwitchBrand?: () => void;
+}
+
+function Panel({
+  provider,
+  onUnauthorized,
+  onForbidden,
+  account,
+}: {
+  provider: DataProvider;
+  onUnauthorized: () => void;
+  onForbidden?: () => void;
+  account?: Account;
+}) {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [period, setPeriod] = useState<PeriodState>({ id: "semana", range: PERIODS.semana.range });
   const [decisions, setDecisions] = useState<Decisions>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const { state: loaded, retry } = useDashboard(provider, BRAND_ID, period.range);
 
+  const handlers = useRef({ onUnauthorized, onForbidden });
+  handlers.current = { onUnauthorized, onForbidden };
   useEffect(() => {
-    if (isUnauthorized(loaded)) onUnauthorized();
-  }, [loaded, onUnauthorized]);
+    if (isUnauthorized(loaded)) handlers.current.onUnauthorized();
+    else if (loaded.status === "error" && loaded.kind === "sin-acceso") handlers.current.onForbidden?.();
+  }, [loaded]);
 
   useEffect(() => {
     const onHash = () => {
@@ -163,6 +327,7 @@ function Panel({ provider, onUnauthorized }: { provider: DataProvider; onUnautho
         activeAlerts={ready ? activeAlerts(ready).length : null}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
+        account={account}
       />
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
       <div className="main-col">

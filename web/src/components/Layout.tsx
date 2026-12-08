@@ -70,6 +70,7 @@ export function Sidebar({
   activeAlerts,
   open,
   onClose,
+  account,
 }: {
   route: Route;
   brandName: string | null;
@@ -78,6 +79,8 @@ export function Sidebar({
   activeAlerts: number | null;
   open?: boolean;
   onClose?: () => void;
+  /** Con sesión por email: cambiar de marca (si tiene más de una) y cerrar sesión. */
+  account?: { onLogout: () => void; onSwitchBrand?: () => void };
 }) {
   const [query, setQuery] = useState("");
   const status = (id: (typeof MODULE_IDS)[number]) => modules?.find((m) => m.id === id)?.status ?? null;
@@ -195,6 +198,14 @@ export function Sidebar({
           </span>
         </span>
       </div>
+      {account && (
+        <div className="account-actions">
+          {account.onSwitchBrand && (
+            <button type="button" className="account-btn" onClick={account.onSwitchBrand}>Cambiar de marca</button>
+          )}
+          <button type="button" className="account-btn" onClick={account.onLogout}>Cerrar sesión</button>
+        </div>
+      )}
       <p className="sidebar-foot">Datos de ejemplo: nada de lo que ves es real.</p>
     </aside>
   );
