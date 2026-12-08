@@ -1,3 +1,9 @@
 .DS_Store
 .env
 .env.*
+
+# credenciales y datos de marcas: nunca al repo
+.env
+.env.*
+!.env.example
+data/
