@@ -459,12 +459,13 @@ s009_c8() {
 s009_c9() {
   local good=1 f=workers/daily/wrangler.toml
   [ -f "$f" ] || { ko S009-C9; ev "falta $f"; return; }
-  grep -qE '^crons[[:space:]]*=[[:space:]]*\["0 11 \* \* \*"\]' "$f" || { good=0; ev "no declara el cron de las 11:00 UTC"; }
+  # Spec 013 suma el cron semanal al mismo arreglo: se exige que el diario siga declarado.
+  grep -qE '^crons[[:space:]]*=[[:space:]]*\[(.*, *)?"0 11 \* \* \*"(, *.*)?\]' "$f" || { good=0; ev "no declara el cron de las 11:00 UTC"; }
   grep -qE '^\[triggers\]' "$f" || { good=0; ev "falta [triggers]"; }
   grep -iE '^[[:space:]]*[A-Za-z_]*(SECRET|TOKEN|KEY|PASSWORD)[A-Za-z_]*[[:space:]]*=' "$f" && { good=0; ev "asigna un secreto"; }
   grep -E 'EAA[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|sb_secret_|=[[:space:]]*"[A-Za-z0-9+/=_-]{24,}"' "$f" && { good=0; ev "valor con forma de secreto"; }
   grep -E '=[[:space:]]*"[^"]+"' "$f" | grep -vE '^(name|main|compatibility_date)[[:space:]]*=' | grep -q . && { good=0; ev "una variable trae valor"; }
-  if [ "$good" = 1 ]; then ok S009-C9; ev "$f declara crons = [\"0 11 * * *\"] y ninguna variable trae valor"; else ko S009-C9; fi
+  if [ "$good" = 1 ]; then ok S009-C9; ev "$f declara el cron \"0 11 * * *\" y ninguna variable trae valor"; else ko S009-C9; fi
 }
 
 s009_c1
@@ -476,6 +477,44 @@ s002_test S009-C6 workers/daily/src/daily.test.ts 1 '^C6 '
 s002_test S009-C7 workers/daily/src/daily.test.ts 1 '^C7 '
 s009_c8
 s009_c9
+
+# ---- Spec 013 · informe semanal programado ----
+
+s013_c1() {
+  local out
+  if out=$($NODE --test workers/daily/src/weekly.test.ts src/repo/reports.test.ts 2>&1); then ok S013-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S013-C1; ev "$out"; fi
+}
+
+s013_c7() {
+  local good=1 f=workers/daily/wrangler.toml
+  grep -qE '^crons[[:space:]]*=[[:space:]]*\["0 11 \* \* \*", "0 11 \* \* MON"\]' "$f" || { good=0; ev "$f no declara el cron diario y el semanal (lunes 11:00 UTC)"; }
+  grep -qF 'export const WEEKLY_CRON = "0 11 * * MON";' workers/daily/src/index.ts || { good=0; ev "WEEKLY_CRON no coincide con wrangler.toml"; }
+  if [ "$good" = 1 ]; then s002_test S013-C7 workers/daily/src/weekly.test.ts 1 '^W7 '; else ko S013-C7; fi
+}
+
+s013_c8() {
+  local sql=db/migrations/0005_reports.sql good=1 c
+  [ -f "$sql" ] || { ko S013-C8; ev "falta $sql"; return; }
+  grep -qiE '^create table reports \(' "$sql" || { good=0; ev "falta la tabla reports"; }
+  awk 'tolower($0) ~ /^create table reports / {f=1} f && /^  brand_id uuid not null references brands/ {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta brand_id en reports"; }
+  for c in week_start body source facts created_at sent_at; do
+    awk -v c="$c" 'tolower($0) ~ /^create table reports / {f=1} f && $1 == c {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta la columna $c"; }
+  done
+  grep -qiE 'primary key \(brand_id, week_start\)' "$sql" || { good=0; ev "falta la clave (brand_id, week_start)"; }
+  grep -qiE "^alter table reports enable row level security;" "$sql" || { good=0; ev "falta RLS en reports"; }
+  [ "$(grep -ciE '^create policy [a-z_]+ on reports$' "$sql")" = 1 ] || { good=0; ev "reports debe tener una política por marca"; }
+  if [ "$good" = 1 ]; then ok S013-C8; ev "reports con brand_id, clave (brand_id, week_start), RLS y una política"; else ko S013-C8; fi
+}
+
+s013_c1
+s002_test S013-C2 workers/daily/src/weekly.test.ts 1 '^W2 '
+s002_test S013-C3 workers/daily/src/weekly.test.ts 2 '^W3 '
+s002_test S013-C4 workers/daily/src/weekly.test.ts 1 '^W4 '
+s002_test S013-C5 workers/daily/src/weekly.test.ts 1 '^W5 '
+s002_test S013-C6 workers/daily/src/weekly.test.ts 1 '^W6 '
+s013_c7
+s013_c8
+s002_test S013-C9 workers/daily/src/weekly.test.ts 1 '^W9 '
 
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

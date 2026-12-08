@@ -25,6 +25,8 @@ flowchart TD
   DR --> AL
   DR --> AD
   DR --> BS
+  CRONW[cron lunes 11:00 UTC] --> WR
+  WR --> BS
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
@@ -61,7 +63,7 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 | Casos sintéticos del informe semanal (entrada y `weeklyFacts` esperado) | `evals/cases/weekly/*.json` |
 | Variables de canales y del LLM (vacías) | `.env.example` |
 | Migración Postgres (5 tablas, `brand_id`, RLS; no aplicada a ninguna base) | `db/migrations/0001_init.sql` |
-| Contrato `Repository` (todo método lleva `brandId`) | `src/repo/repository.ts` |
+| Contrato `Repository` (todo método lleva `brandId`; incluye `saveReport`/`listReports` de `reports`) | `src/repo/repository.ts` |
 | Implementaciones: memoria (tests) y Supabase por PostgREST con `fetch` inyectado | `src/repo/memory.ts`, `src/repo/supabase.ts` |
 | Sincronización de una marca (`syncBrand`: conectores, guardado, `sync_runs`) | `src/sync.ts` |
 | Tests (`node:test`, junto al código) | `src/**/*.test.ts` |
@@ -90,9 +92,11 @@ Runtime: Node con `--experimental-strip-types`, sin dependencias. Los agentes fu
 Canales: se activan los que tengan sus variables completas (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`; `RESEND_API_KEY` + `EMAIL_FROM` + `EMAIL_TO`), Telegram primero. Sin `--send` no se llama a ningún canal.
 
 IA: `ANTHROPIC_API_KEY` + `LLM_MODEL` (opcional `LLM_MAX_TOKENS`). El modelo nunca está escrito en el código. La IA recibe solo `formatFacts(weeklyFacts(...))`; si la IA no responde o su texto no pasa `verify` dos veces, el informe sale de `templateReport`.
-## Proceso diario (`workers/daily/`)
+## Proceso diario y semanal (`workers/daily/`)
 
-Cloudflare Worker con tarea programada (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados y entrega el aviso por los canales de `brands.notify`. Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
+Cloudflare Worker con dos crons: `0 11 * * *` (diario) y `0 11 * * MON` (semanal; en Cloudflare el `1` es domingo). `scheduled` pasa `event.cron` a `runScheduled`, que elige con `pickJob`; un cron desconocido solo deja una línea en el log.
+
+Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados y entrega el aviso por los canales de `brands.notify`. Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
 
 | Pieza | Ruta |
 |---|---|
@@ -102,14 +106,18 @@ Cloudflare Worker con tarea programada (11:00 UTC). Para cada marca con `brands.
 | `supabaseSentStore` sobre `sent_alerts` (hash SHA-256 con Web Crypto) | `workers/daily/src/store.ts` |
 | Canales por marca (`buildNotifiers`) y texto de reconexión (`reconnectText`) | `workers/daily/src/notify.ts` |
 | PostgREST mínimo compartido | `workers/daily/src/rest.ts` |
-| `scheduled` y `GET /health` | `workers/daily/src/index.ts` |
+| `scheduled`, despacho por cron (`pickJob`, `runScheduled`) y `GET /health` | `workers/daily/src/index.ts` |
+| Informe semanal por marca (`runWeeklyForAllBrands`, `previousWeek`) | `workers/daily/src/weekly.ts` |
+| Migración: `reports` (una fila por `brand_id` y `week_start`, RLS por marca) | `db/migrations/0005_reports.sql` |
 | Carga de credenciales desde `.env` (`seedBrandCredentials`) y su envoltorio | `workers/daily/src/seed.ts`, `scripts/seed-brand-credentials.ts` |
 | Migración: `brand_credentials`, `sent_alerts`, `brands.active`, `brands.notify` | `db/migrations/0002_credentials_and_sent.sql` |
 | Configuración de ejemplo sin valores | `workers/daily/wrangler.toml` |
 
+Semanal (lunes 11:00 UTC): para cada marca activa, la semana lunes a domingo anterior en UTC, clave `week_start` (el lunes). Si `reports` ya tiene la fila `skipped` o con `sent_at`, no hace nada; si está guardada sin `sent_at`, reenvía ese texto. Si no hay fila: `syncBrand` propio (el domingo se completa en la corrida diaria de la misma hora), `weeklyFacts` sobre lo guardado; ventas cobradas y gasto en cero dejan `status = 'skipped'` sin envío; si no, `weeklyReport` con `claudeFromEnv` (o `templateReport` sin `ANTHROPIC_API_KEY`/`LLM_MODEL`), guarda `status = 'generated'`, `source` `ai`/`template`, `facts` = `WeeklyFacts` sin formato, y entrega con `deliver`; `sent_at` es el estado de enviado (no usa `sent_alerts`). Una marca con sincronización fallida queda `error` en el resultado, el log y `sync_runs`, sin informe. Migración 0005 sin aplicar.
+
 Error de autorización: los conectores lanzan `HttpError` con el estado (`src/connectors/http.ts`); 401 y 403 marcan la credencial `needs_reconnect` y mandan un aviso de reconexión por día. `sync_runs` queda `error` igual.
 
-`brands.notify`: `{"telegram": {"chatId": "..."}, "email": {"to": "..."}}`. Claves de canal en el Worker: `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`. Base y cifrado: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `CRED_ENC_KEY` (32 bytes en base64).
+`brands.notify`: `{"telegram": {"chatId": "..."}, "email": {"to": "..."}}`. Claves de canal en el Worker: `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`. Base y cifrado: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `CRED_ENC_KEY` (32 bytes en base64). Modelo del informe semanal: `ANTHROPIC_API_KEY` (secreto), `LLM_MODEL` (variable), `LLM_MAX_TOKENS` opcional.
 
 `SentStore` acepta métodos síncronos o asíncronos; `deliver` los espera y, si el registro del envío falla, no prueba el canal de respaldo.
 
