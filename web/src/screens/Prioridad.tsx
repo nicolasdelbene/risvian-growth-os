@@ -1,3 +1,4 @@
+import { ExampleNote, isExample } from "../components/ExampleNote.tsx";
 import { ActionChip, EvidenceList } from "../components/Evidence.tsx";
 import { Icon } from "../components/Icons.tsx";
 import { KpiCard } from "../components/KpiCard.tsx";
@@ -32,6 +33,7 @@ function PrioridadReady({ data }: { data: DashboardData }) {
   const first = data.actions.find((a) => a.id === p.actionId);
   return (
     <>
+      <ExampleNote what="La prioridad y la cola de los agentes" show={isExample(p, data.actions)} />
       <section className="priority-grid reveal" style={{ animationDelay: "80ms" }}>
         <article className="do-first" aria-labelledby="do-first-title">
           <div className="do-first-head">

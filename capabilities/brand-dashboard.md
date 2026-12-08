@@ -2,7 +2,12 @@
 
 ```mermaid
 flowchart TD
-  F[fixtureProvider] --> P[DataProvider]
+  ENV{VITE_API_URL?} -- no --> F[fixtureProvider]
+  ENV -- sí --> AC[pantalla de acceso con token]
+  AC --> API[apiProvider con Bearer]
+  API -- 401 --> AC
+  F --> P[DataProvider]
+  API --> P
   PER[filtro de período] --> P
   P --> D[DashboardData]
   D --> PR[Prioridad de la semana]
@@ -10,6 +15,7 @@ flowchart TD
   D --> M[Módulos activos y no disponibles]
   D --> AG[Agentes y su evidencia]
   D --> B[Bandeja de aprobaciones]
+  D --> EX[rótulo Ejemplo en lo marcado example]
   B --> Q[decisiones en memoria]
   Q --> PR
   T[tokens.css] --> PR
@@ -117,7 +123,7 @@ Evals: S008-C4
 - THEN cada recomendación muestra sus datos con fuente y ventana
 
 ### Requirement: La bandeja solo cambia estados locales y se refleja en la Prioridad
-Aprobar o rechazar una acción propuesta SHALL cambiar su estado solo en memoria, SHALL verse en la cola de la Prioridad de la semana, y `web/src` SHALL no hacer llamadas de red.
+Aprobar o rechazar una acción propuesta SHALL cambiar su estado solo en memoria, SHALL verse en la cola de la Prioridad de la semana, y ningún archivo de `web/src` salvo `web/src/data/apiProvider.ts` SHALL hacer llamadas de red.
 Evals: S008-C5
 
 #### Scenario: Aprobar una propuesta
@@ -151,3 +157,31 @@ Evals: S008-C8
 #### Scenario: Capturas del panel v2
 - WHEN se listan las capturas y se lee `overflow.json`
 - THEN están las 18 capturas con su ancho AND ningún `scrollWidth` supera el ancho de la ventana
+
+### Requirement: Lee el API con el token de la marca o, sin API, el fixture
+Con `VITE_API_URL` el panel SHALL pedir los datos al API con el token guardado en `sessionStorage` y SHALL mostrar la pantalla de acceso si no hay token o el API responde 401; ante una falla de red SHALL mostrar el estado de error con reintento; sin `VITE_API_URL` SHALL usar el `fixtureProvider`.
+Evals: S010-C8
+
+#### Scenario: Token rechazado
+- WHEN el API responde 401
+- THEN se borra el token AND se ve la pantalla de acceso con "Ese código no funciona"
+
+#### Scenario: Sin red
+- WHEN el pedido al API falla por red
+- THEN la pantalla muestra el error con "Reintentar"
+
+### Requirement: Rotula "Ejemplo" lo que viene marcado como ejemplo
+Las pantallas SHALL mostrar el rótulo "Ejemplo" sobre el contenido marcado `source: "example"` y SHALL no mostrarlo sobre KPIs, serie, alertas ni avisos.
+Evals: S010-C5
+
+#### Scenario: Panel con datos del API
+- WHEN se abren Prioridad, Informes, un módulo activo, Agentes o la Bandeja con datos del Worker
+- THEN se ve "Ejemplo" AND Resumen, Alertas e Historial no lo muestran
+
+### Requirement: El bundle no lleva claves
+El build de `web/`, con y sin `VITE_API_URL`, SHALL no contener `SUPABASE_SERVICE_KEY` ni valores con forma de clave aunque la variable esté en el entorno del build.
+Evals: S010-C7
+
+#### Scenario: Build con la clave en el entorno
+- WHEN se construye `web/` con `SUPABASE_SERVICE_KEY` definida
+- THEN ningún archivo de la salida contiene su nombre, su valor ni un patrón de clave

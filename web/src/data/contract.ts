@@ -18,12 +18,12 @@ export type Unit = "currency" | "ratio" | "percent" | "count" | "days";
 export interface KpiCard {
   id: KpiId;
   label: string;
-  /** Valor ya calculado: moneda para `currency`, múltiplo (3.4 = 3,4x) para `ratio`, 2.1 = 2,1 % para `percent`. */
-  value: number;
+  /** Valor ya calculado: moneda para `currency`, múltiplo (3.4 = 3,4x) para `ratio`, 2.1 = 2,1 % para `percent`. `null` si el divisor es cero. */
+  value: number | null;
   unit: "currency" | "ratio" | "percent" | "count";
   currency: string;
-  /** Variación contra el período anterior, en puntos porcentuales (12.4 = +12,4 %). */
-  deltaPct: number;
+  /** Variación contra el período anterior, en puntos porcentuales (12.4 = +12,4 %). `null` si no hay con qué comparar. */
+  deltaPct: number | null;
   /** Qué dirección es buena: ventas suben, costo por compra baja. */
   goodWhen: "up" | "down";
   /** Tendencia del período, un valor por día, ya calculada. Opcional. */
@@ -56,7 +56,8 @@ export interface NoticeItem {
   id: string;
   /** ISO con hora, `YYYY-MM-DDTHH:mm`. */
   sentAt: string;
-  channel: "whatsapp" | "email";
+  /** Ausente cuando la base no registra por qué canal salió. */
+  channel?: "whatsapp" | "email" | "telegram";
   title: string;
   summary: string;
   alertId: string;
@@ -66,6 +67,11 @@ export interface DateRange {
   from: string;
   to: string;
 }
+
+// ---------- spec 010: datos reales y contenido de ejemplo ----------
+
+/** Marca de lo que todavía no sale de datos reales: el panel lo rotula "Ejemplo". Lo real no la lleva. */
+export type ExampleSource = "example";
 
 // ---------- spec 008: módulos, agentes, bandeja ----------
 
@@ -84,6 +90,7 @@ export type ModuleId =
 export type ModuleStatus = "activo" | "proximamente";
 
 export interface ModuleInfo {
+  source?: ExampleSource;
   id: ModuleId;
   name: string;
   status: ModuleStatus;
@@ -130,6 +137,7 @@ export interface Recommendation {
 }
 
 export interface AgentInfo {
+  source?: ExampleSource;
   id: AgentId;
   name: string;
   role: string;
@@ -146,6 +154,7 @@ export interface AgentInfo {
 export type ActionStatus = "propuesto" | "aprobado" | "rechazado" | "midiendo";
 
 export interface ActionItem {
+  source?: ExampleSource;
   id: string;
   title: string;
   moduleId: ModuleId;
@@ -159,6 +168,7 @@ export interface ActionItem {
 }
 
 export interface WeeklyPriority {
+  source?: ExampleSource;
   /** `Semana 49`. */
   weekLabel: string;
   actionId: string;
@@ -168,6 +178,7 @@ export interface WeeklyPriority {
 }
 
 export interface ReportItem {
+  source?: ExampleSource;
   id: string;
   title: string;
   period: DateRange;
@@ -209,6 +220,6 @@ export interface DashboardData {
   actions: ActionItem[];
   priority: WeeklyPriority;
   reports: ReportItem[];
-  paidGrowth: { kpis: KpiCard[]; campaigns: CampaignRow[] };
-  storeConversion: { kpis: KpiCard[]; funnel: FunnelStep[] };
+  paidGrowth: { kpis: KpiCard[]; campaigns: CampaignRow[]; source?: ExampleSource };
+  storeConversion: { kpis: KpiCard[]; funnel: FunnelStep[]; source?: ExampleSource };
 }

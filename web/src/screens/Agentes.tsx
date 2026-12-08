@@ -1,3 +1,4 @@
+import { ExampleNote, isExample } from "../components/ExampleNote.tsx";
 import { ActionChip, EvidenceList, SOURCE_LABEL } from "../components/Evidence.tsx";
 import { Icon } from "../components/Icons.tsx";
 import { PageHeader } from "../components/Layout.tsx";
@@ -37,6 +38,7 @@ export function AgentesView({ state, onRetry }: { state: Load<DashboardData>; on
       />
       {state.status === "loading" && <LoadingState />}
       {state.status === "error" && <ErrorState message={state.message} onRetry={onRetry} />}
+      {state.status === "ready" && <ExampleNote what="El trabajo de los agentes" show={isExample(state.data.agents)} />}
       {state.status === "ready" && (
         <ul className="agent-grid reveal" style={{ animationDelay: "80ms" }}>
           {state.data.agents.map((a) => (
@@ -100,6 +102,8 @@ function AgenteReady({ agent, data }: { agent: AgentInfo; data: DashboardData })
     );
   }
   return (
+    <>
+    <ExampleNote what={`Lo que hizo ${agent.name}`} show={isExample(agent)} />
     <div className="agent-detail reveal" style={{ animationDelay: "80ms" }}>
       <section className="card panel" aria-labelledby="did-title">
         <p className="label">Última corrida</p>
@@ -153,5 +157,6 @@ function AgenteReady({ agent, data }: { agent: AgentInfo; data: DashboardData })
         </ul>
       </section>
     </div>
+    </>
   );
 }

@@ -1,3 +1,4 @@
+import { ExampleNote, isExample } from "../components/ExampleNote.tsx";
 import { SOURCE_LABEL } from "../components/Evidence.tsx";
 import { PageHeader } from "../components/Layout.tsx";
 import { EmptyState, ErrorState, LoadingState } from "../components/StateViews.tsx";
@@ -21,6 +22,7 @@ export function InformesView({ state, onRetry }: { state: Load<DashboardData>; o
           <EmptyState title="Todavía no hay informes">El primero sale el lunes después de conectar tu tienda.</EmptyState>
         ) : (
           <div className="reports reveal" style={{ animationDelay: "80ms" }}>
+            <ExampleNote what="El informe semanal" show={isExample(state.data.reports)} />
             {state.data.reports.map((r, i) => (
               <Report key={r.id} report={r} data={state.data} latest={i === 0} />
             ))}
