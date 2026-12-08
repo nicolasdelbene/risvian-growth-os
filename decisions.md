@@ -269,3 +269,15 @@
 **Qué se decide**: `db/migrations/0003_brand_access.sql`, como dice la spec; la 0002 la escribe la spec 009.
 **Por qué**: dos specs en paralelo; numerar por spec evita el choque de nombres.
 **La invalidaría**: que 009 no se mergee: entonces habría que renumerar antes de aplicar.
+
+## 2026-12-08 · [conectores] Un solo módulo de cifrado de credenciales; el descifrado reconoce los dos formatos guardados
+
+**Qué se decide**: `src/crypto/credentials.ts` es la única implementación de AES-256-GCM. Cifra en `base64(iv || cifrado)` por defecto y en `<iv>.<cifrado>` si se pide `"dotted"` (Meta lo pide, para no cambiar lo guardado). Descifra los dos. La clave llega por parámetro; `CRED_ENC_KEY`, `TOKEN_ENC_KEY` y `TOKEN_KEY` siguen separadas.
+**Por qué**: tres copias podían divergir; los dos formatos ya existen en datos guardados y cambiarlos exigiría migrar. Unificar las claves queda fuera de alcance y no se toca.
+**La invalidaría**: que se unifique el almacenamiento de tokens en `brand_credentials` y se migre a un solo formato.
+
+## 2026-12-08 · [conectores] El 400 con código 190 de Meta es credencial rechazada; `fetchOrders` cubre el día final
+
+**Qué se decide**: `isAuthError` (alias `isAuthRejected`) devuelve verdadero para 401, 403 y 400 con `error.code` 190, con cualquier subcódigo. `fetchOrders` manda `created_at_max` como `<to>T23:59:59` cuando `to` es una fecha sola.
+**Por qué**: la documentación de Meta define 190 como token vencido o revocado pero no fija el estado HTTP (abierto en `docs/research/2026-12-08-meta-error-190.md`). Con solo la fecha, el límite era el comienzo del día y se perdían los pedidos del último día.
+**La invalidaría**: que Meta devuelva el 190 con un estado distinto de 400, o que Tiendanube interprete `T23:59:59` sin zona de otro modo que el esperado (❓ la zona horaria de la tienda no está verificada).

@@ -547,5 +547,40 @@ s010_c7
 s008_vitest S010-C8 src/data/apiProvider.test.tsx "apiProvider con fetch falso: datos válidos, 401 a la pantalla de acceso, falla de red con reintento, fixture sin VITE_API_URL"
 s002_test S010-C9 "$S010_TEST" 1 '^C9 '
 
+# ---- Spec 015 · endurecimiento de conectores ----
+
+s015_c1() {
+  local out
+  if out=$($NODE --test 'src/**/*.test.ts' 'workers/**/*.test.ts' 2>&1); then ok S015-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S015-C1; ev "$out"; fi
+}
+
+s015_c4() {
+  local hits
+  hits=$(grep -rnE 'AES-GCM|subtle\.(encrypt|decrypt)' --include='*.ts' --include='*.js' --include='*.tsx' src workers scripts web 2>/dev/null | grep -v '^src/crypto/' | grep -v '/node_modules/')
+  if [ -z "$hits" ] && [ -f src/crypto/credentials.ts ]; then ok S015-C4; ev "AES-GCM solo en src/crypto/credentials.ts"; else ko S015-C4; ev "${hits:-falta src/crypto/credentials.ts}"; fi
+}
+
+s015_c6() {
+  local bad=0 hits val vals
+  hits=$(git ls-files | grep -v '^evals/run.sh$' | xargs grep -lE 'EAA[A-Za-z0-9]{20,}' 2>/dev/null)
+  if [ -n "$hits" ]; then bad=1; ev "patrón EAA en: $hits"; fi
+  if git ls-files --error-unmatch .env >/dev/null 2>&1; then bad=1; ev ".env está versionado"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if git ls-files -z | xargs -0 grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en archivos versionados"; fi
+    done <<< "$vals"
+  fi
+  if [ "$bad" = 0 ]; then ok S015-C6; ev "ningún archivo versionado trae el patrón EAA ni valores de .env"; else ko S015-C6; fi
+}
+
+s015_c1
+s002_test S015-C2 src/connectors/http.test.ts 1 '^C2 '
+s002_test S015-C3 src/crypto/credentials.test.ts 1 '^C3 '
+s015_c4
+s002_test S015-C5 src/connectors/tiendanube.test.ts 1 '^C5 '
+s015_c6
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

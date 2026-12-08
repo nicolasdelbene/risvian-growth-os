@@ -27,6 +27,11 @@ export function normalizeOrders(raw: unknown): Order[] {
   }));
 }
 
+/** `to` es una fecha (YYYY-MM-DD): el rango incluye ese día entero. Un valor con hora se respeta. */
+function endOfDay(to: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(to) ? `${to}T23:59:59` : to;
+}
+
 export async function fetchOrders(args: {
   storeId: string;
   token: string;
@@ -39,7 +44,7 @@ export async function fetchOrders(args: {
   for (let page = 1; ; page++) {
     const url =
       `https://api.tiendanube.com/v1/${encodeURIComponent(args.storeId)}/orders` +
-      `?created_at_min=${encodeURIComponent(args.from)}&created_at_max=${encodeURIComponent(args.to)}` +
+      `?created_at_min=${encodeURIComponent(args.from)}&created_at_max=${encodeURIComponent(endOfDay(args.to))}` +
       `&per_page=200&page=${page}`;
     const res = await f(url, {
       headers: { Authentication: `bearer ${args.token}`, "User-Agent": "risvian-growth-os" },
