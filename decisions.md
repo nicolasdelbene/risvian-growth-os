@@ -329,3 +329,15 @@
 **Qué se decide**: el archivo se llama como lo nombra la spec. 0004 está reservado por la spec 011; 0003 queda sin usar en esta rama.
 **Por qué**: la spec y su eval nombran 0005; renumerar abriría un cruce con la spec 011. ❓ Si 0003 nunca llega, lo decide la persona al aplicar.
 **La invalidaría**: que se adopte otra convención de numeración de migraciones.
+
+## 2026-12-08 · [despliegue] El panel va como Worker con assets y `api`, `tiendanube` y `meta` comparten `api.risvian.com`
+
+**Qué se decide**: el panel es un Worker con assets estáticos en modo SPA sobre `app.risvian.com`; los otros tres Workers se reparten `api.risvian.com` por ruta; `daily` queda sin ruta.
+**Por qué**: una sola herramienta y un solo comando (`wrangler deploy`) para las cinco piezas; las rutas de OAuth y webhooks ya son disjuntas. La documentación consultada no compara Workers con Pages (`docs/research/2026-12-08-cloudflare-workers-assets.md`).
+**La invalidaría**: que Cloudflare deje de admitir assets en el plan gratis, o que dos Workers necesiten la misma ruta.
+
+## 2026-12-08 · [despliegue] Las variables no secretas obligatorias se leen del entorno y viajan con `--var`
+
+**Qué se decide**: `SUPABASE_URL`, `META_APP_ID` y `VITE_API_URL` no se escriben en ningún archivo del repo; `scripts/deploy.sh` las exige y las pasa con `--var` (como se desplegó `risvian-daily`).
+**Por qué**: el repo es público y el chequeo de la spec 012 prohíbe valores de `.env` versionados.
+**La invalidaría**: que el repo pase a ser privado y convenga fijar las URLs en `[vars]`.

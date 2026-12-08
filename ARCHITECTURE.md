@@ -196,3 +196,20 @@ La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memori
 Correrlo: `web/README.md`. Los evals instalan `web/node_modules` con `npm ci` si falta.
 
 Runtime del núcleo: Node con `--experimental-strip-types`, sin dependencias. Los agentes futuros leen solo los tipos normalizados.
+
+## Despliegue en Cloudflare (`scripts/deploy.sh`, `docs/deploy.md`)
+
+Cinco piezas, cada una con su `wrangler.toml` sin secretos:
+
+| Pieza | Config | Dirección |
+|---|---|---|
+| panel (Worker con assets de `web/dist`, modo SPA) | `web/wrangler.toml` | dominio `app.risvian.com` |
+| `api` | `workers/api/wrangler.toml` | routes `api.risvian.com/api/*`, `/health` |
+| `tiendanube` | `workers/tiendanube/wrangler.toml` | routes `api.risvian.com/oauth/tiendanube/*`, `/webhooks/tiendanube/*` |
+| `meta` | `workers/meta/wrangler.toml` | route `api.risvian.com/oauth/meta/*`; cron `0 6 * * *` |
+| `daily` | `workers/daily/wrangler.toml` | sin route; cron `0 11 * * *`; `/health` en su `workers.dev` |
+
+- `scripts/deploy.sh <pieza|all> [--dry-run]`: variables no secretas obligatorias del entorno (`SUPABASE_URL` en `api` y `daily`, `META_APP_ID` en `meta`, `VITE_API_URL` en `web`) pasadas con `--var`; con `--dry-run` no llama a `wrangler` ni a `npm`.
+- Secretos: `wrangler secret put`; la tabla pieza → nombre → origen está en `docs/deploy.md`.
+- `.wrangler/` está en `.gitignore`.
+- Abiertos (en `docs/deploy.md`): `workers/meta/src/index.ts` no exporta `default` (no se puede servir ni correr su cron); `tiendanube` guarda tokens en memoria.

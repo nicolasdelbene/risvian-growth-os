@@ -248,8 +248,9 @@ s004_test() {
 s004_c9() {
   local f=workers/tiendanube/wrangler.toml
   if [ ! -f "$f" ]; then ko S004-C9; ev "falta $f"; return; fi
-  # Solo se permiten name, main y compatibility_date como asignaciones; lo demás son comentarios.
-  if grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[[:space:]]*(name|main|compatibility_date)[[:space:]]*=' | grep -q .; then ko S004-C9; ev "wrangler.toml tiene líneas con valores inesperadas"; return; fi
+  # Solo se permiten name, main y compatibility_date como asignaciones, y desde la spec 012 las rutas
+  # ([[routes]], pattern, zone_name); lo demás son comentarios.
+  if grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[[:space:]]*(name|main|compatibility_date|pattern|zone_name)[[:space:]]*=|^\[\[routes\]\]$' | grep -q .; then ko S004-C9; ev "wrangler.toml tiene líneas con valores inesperadas"; return; fi
   if grep -qE 'EAA[A-Za-z0-9]{20,}|(SECRET|KEY|TOKEN)[A-Z_]*[[:space:]]*=[[:space:]]*"[^"]+"' "$f"; then ko S004-C9; ev "valor de secreto en wrangler.toml"; return; fi
   ok S004-C9; ev "wrangler.toml existe y solo nombra variables en comentarios"
 }
@@ -620,6 +621,110 @@ s002_test S013-C6 workers/daily/src/weekly.test.ts 1 '^W6 '
 s013_c7
 s013_c8
 s002_test S013-C9 workers/daily/src/weekly.test.ts 1 '^W9 '
+
+# ---- Spec 012 · despliegue en Cloudflare (todo estático: sin credenciales ni llamadas a Cloudflare) ----
+
+S012_WORKERS="api daily tiendanube meta"
+
+# C1: cada Worker con nombre, main, compatibility_date y sin valores en nombres *SECRET*|*TOKEN*|*KEY*.
+s012_c1() {
+  local w f bad=0 k
+  for w in $S012_WORKERS; do
+    f=workers/$w/wrangler.toml
+    [ -f "$f" ] || { bad=1; ev "falta $f"; continue; }
+    for k in name main compatibility_date; do
+      grep -qE "^$k = \"[^\"]+\"" "$f" || { bad=1; ev "$f: falta $k"; }
+    done
+  done
+  for f in workers/*/wrangler.toml web/wrangler.toml; do
+    if grep -vE '^[[:space:]]*#' "$f" | grep -iE '(SECRET|TOKEN|KEY)[A-Z_]*[[:space:]]*=[[:space:]]*"[^"]+"' | grep -q .; then bad=1; ev "$f: asignación con valor a un nombre de secreto"; fi
+    if grep -qE 'eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}|[0-9]{8,}:[A-Za-z0-9_-]{30,}' "$f"; then bad=1; ev "$f: valor con forma de clave"; fi
+  done
+  if [ "$bad" = 0 ]; then ok S012-C1; ev "4 wrangler.toml con name, main y compatibility_date, sin valores de secretos"; else ko S012-C1; fi
+}
+
+# C2: cron del proceso diario y directorio de assets del panel.
+s012_c2() {
+  local bad=0
+  grep -qE '^crons = \["[^"]+"(, "[^"]+")*\]' workers/daily/wrangler.toml || { bad=1; ev "daily sin cron"; }
+  grep -qE '^directory = "\./dist"' web/wrangler.toml || { bad=1; ev "web/wrangler.toml sin assets directory ./dist"; }
+  grep -qE '^dist$' web/.gitignore || { bad=1; ev "dist no queda ignorado"; }
+  grep -qxF '.wrangler/' .gitignore || { bad=1; ev ".wrangler/ no está en el .gitignore"; }
+  if [ "$bad" = 0 ]; then ok S012-C2; ev "daily: $(grep -E '^crons' workers/daily/wrangler.toml); web: assets ./dist; .wrangler/ ignorado"; else ko S012-C2; fi
+}
+
+# C3: dry-run lista las 5 piezas sin invocar wrangler (wrangler falso en PATH que falla si se lo llama).
+s012_c3() {
+  local tmp out rc bad=0 p
+  tmp=$(mktemp -d)
+  printf '#!/bin/sh\necho WRANGLER-LLAMADO >&2\nexit 99\n' > "$tmp/wrangler"; chmod +x "$tmp/wrangler"
+  out=$(PATH="$tmp:$PATH" SUPABASE_URL=https://ejemplo.test META_APP_ID=123 VITE_API_URL=https://api.ejemplo.test scripts/deploy.sh all --dry-run 2>&1); rc=$?
+  rm -rf "$tmp"
+  [ "$rc" = 0 ] || { bad=1; ev "rc=$rc: $out"; }
+  for p in api daily tiendanube meta web; do printf '%s\n' "$out" | grep -qE "^\[$p\] wrangler deploy" || { bad=1; ev "el plan no lista $p"; }; done
+  printf '%s\n' "$out" | grep -q WRANGLER-LLAMADO && { bad=1; ev "se invocó wrangler"; }
+  if [ "$bad" = 0 ]; then ok S012-C3; ev "exit 0, 5 piezas en el plan, wrangler falso nunca llamado"; else ko S012-C3; fi
+}
+
+# C4: sin la variable obligatoria falla con mensaje claro y sin imprimir valores.
+s012_c4() {
+  local out rc bad=0
+  out=$(env -u VITE_API_URL SUPABASE_URL=https://valor-secreto-canario.test META_APP_ID=canario-123 scripts/deploy.sh all --dry-run 2>&1); rc=$?
+  [ "$rc" != 0 ] || { bad=1; ev "salió 0 sin VITE_API_URL"; }
+  printf '%s\n' "$out" | grep -q 'falta la variable obligatoria VITE_API_URL' || { bad=1; ev "mensaje poco claro: $out"; }
+  printf '%s\n' "$out" | grep -qE 'canario' && { bad=1; ev "imprimió un valor"; }
+  if [ "$bad" = 0 ]; then ok S012-C4; ev "rc=$rc: $(printf '%s' "$out" | head -1)"; else ko S012-C4; fi
+}
+
+# C5: cada secreto del manual existe como nombre en el wrangler.toml o el código de su pieza, y los
+# secretos que declara cada wrangler.toml están todos en el manual.
+s012_c5() {
+  local bad=0 n=0 w name line decl
+  while IFS= read -r line; do
+    w=$(printf '%s' "$line" | awk -F'|' '{gsub(/ /,"",$2); print $2}'); name=$(printf '%s' "$line" | awk -F'|' '{gsub(/ /,"",$3); print $3}')
+    n=$((n + 1))
+    if ! grep -qF "$name" "workers/$w/wrangler.toml" && ! grep -rqF "$name" "workers/$w/src"; then bad=1; ev "$w: $name no existe en su wrangler.toml ni en su código"; fi
+  done < <(awk '/^## 3\. Secretos/ {f=1; next} /^## 4\./ {f=0} f' docs/deploy.md | grep -E '^\| (api|daily|tiendanube|meta) \| [A-Z_]+ \|')
+  for w in $S012_WORKERS; do
+    decl=$(grep -E '^#( +|.*: *)[A-Z][A-Z_]+' "workers/$w/wrangler.toml" | grep -oE '\b[A-Z][A-Z0-9]+(_[A-Z0-9]+)+\b' | grep -E 'SECRET|TOKEN|KEY' | grep -vE '^(SUPABASE_URL)$' | sort -u)
+    for name in $decl; do grep -qE "^\| $w \| $name \|" docs/deploy.md || { bad=1; ev "$w: $name declarado en wrangler.toml y ausente del manual"; }; done
+  done
+  [ "$n" -ge 12 ] || { bad=1; ev "el manual lista $n secretos (esperados 12)"; }
+  if [ "$bad" = 0 ]; then ok S012-C5; ev "$n secretos del manual cruzados con wrangler.toml/código"; else ko S012-C5; fi
+}
+
+# C6: la URL de la documentación de Cloudflare está en docs/research/.
+s012_c6() {
+  if grep -rqE 'https://developers\.cloudflare\.com/workers/static-assets/' docs/research/; then ok S012-C6; ev "$(grep -rlE 'developers\.cloudflare\.com/workers/static-assets/' docs/research/)"; else ko S012-C6; ev "falta la URL de Cloudflare en docs/research/"; fi
+}
+
+# C7: ningún archivo versionado contiene valores de .env (de existir) ni valores con forma de clave en
+# los archivos de despliegue; .env no está versionado. No imprime valores.
+s012_c7() {
+  local bad=0 line val hits f n=0
+  git ls-files --error-unmatch .env >/dev/null 2>&1 && { bad=1; ev ".env está versionado"; }
+  if [ -f .env ]; then
+    while IFS= read -r line; do
+      val=${line#*=}; val=${val%\"}; val=${val#\"}
+      [ "${#val}" -ge 8 ] || continue
+      n=$((n + 1))
+      hits=$(git grep -lF -e "$val" -- . ':!.env' 2>/dev/null | head -3)
+      [ -z "$hits" ] || { bad=1; ev "un valor de .env aparece en: $hits"; }
+    done < <(grep -E '^[A-Z_]+=' .env)
+  fi
+  for f in docs/deploy.md docs/deploy-checklist.md scripts/deploy.sh workers/*/wrangler.toml web/wrangler.toml; do
+    grep -qE 'eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}|[0-9]{8,}:[A-Za-z0-9_-]{30,}' "$f" && { bad=1; ev "$f: valor con forma de clave"; }
+  done
+  if [ "$bad" = 0 ]; then ok S012-C7; ev "$n valores de .env buscados en lo versionado (0 hallazgos); .env no versionado; archivos de despliegue sin valores con forma de clave"; else ko S012-C7; fi
+}
+
+s012_c1
+s012_c2
+s012_c3
+s012_c4
+s012_c5
+s012_c6
+s012_c7
 
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]
