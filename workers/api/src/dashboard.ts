@@ -102,12 +102,13 @@ function mainKpis(orders: Order[], adDays: AdDay[], r: DateRange, currency: stri
 
 const ACTION: Record<Severity, (days: number) => string> = {
   alta: (n) => `Pausala hoy o cambiá el anuncio: ${n} días sin una sola compra.`,
-  media: () => "Revisá el público: el anuncio gasta pero nadie compra.",
-  baja: () => "Dale un día más y mirá si entra alguna compra.",
+  media: (n) => `Revisá el público: ${n} días gastando y nadie compra.`,
+  baja: (n) => `Gasta poco, pero lleva ${n} días sin compras: mirala esta semana.`,
 };
 
-export function severityFor(daysWithoutPurchases: number): Severity {
-  return daysWithoutPurchases >= 4 ? "alta" : daysWithoutPurchases === 3 ? "media" : "baja";
+/** Severidad por la parte del gasto de la ventana que se fue en la campaña sin compras. */
+export function severityFor(shareOfWindowSpend: number): Severity {
+  return shareOfWindowSpend >= 0.25 ? "alta" : shareOfWindowSpend >= 0.1 ? "media" : "baja";
 }
 
 /** Días seguidos, hasta `day` inclusive, en que la campaña gastó y no tuvo compras. */
@@ -128,13 +129,14 @@ function streak(adDays: AdDay[], campaignId: string, day: string): number {
  */
 export function alertsFor(adDays: AdDay[], r: DateRange): AlertItem[] {
   const evaluated = [...new Set(adDays.map((d) => d.date))].filter((d) => inRange(d, r)).sort();
-  type Episode = { start: string; last: string; finding: Finding };
+  type Episode = { start: string; last: string; finding: Finding; share: number };
   const open = new Map<string, Episode>();
   const done: Episode[] = [];
   let prev: string | null = null;
   for (const day of evaluated) {
     const window = adDays.filter((d) => d.date > addDays(day, -ALERT_RULE.windowDays) && d.date <= day);
     const fired = new Map(detect(window, ALERT_RULE).map((f) => [f.campaignId, f]));
+    const windowSpend = window.reduce((s, d) => s + d.spend, 0);
     for (const [id, ep] of open) {
       if (!fired.has(id)) {
         done.push(ep);
@@ -143,8 +145,9 @@ export function alertsFor(adDays: AdDay[], r: DateRange): AlertItem[] {
     }
     for (const [id, f] of fired) {
       const ep = open.get(id);
-      if (ep && ep.last === prev) Object.assign(ep, { last: day, finding: f });
-      else open.set(id, { start: day, last: day, finding: f });
+      const share = windowSpend === 0 ? 0 : f.spend / windowSpend;
+      if (ep && ep.last === prev) Object.assign(ep, { last: day, finding: f, share });
+      else open.set(id, { start: day, last: day, finding: f, share });
     }
     prev = day;
   }
@@ -153,7 +156,7 @@ export function alertsFor(adDays: AdDay[], r: DateRange): AlertItem[] {
     .map((ep): AlertItem => {
       const active = ep.last === lastDay && open.get(ep.finding.campaignId) === ep;
       const n = Math.max(1, streak(adDays, ep.finding.campaignId, ep.last));
-      const severity = severityFor(n);
+      const severity = severityFor(ep.share);
       return {
         id: `${ep.finding.campaignId}:${ep.start}`,
         campaign: ep.finding.campaignName,

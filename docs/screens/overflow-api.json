@@ -1,0 +1,58 @@
+{
+  "api-acceso-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "api-acceso-rechazado-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "api-prioridad-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "api-resumen-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "api-alertas-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "api-historial-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "api-bandeja-1280": {
+    "scrollWidth": 1280,
+    "viewport": 1280
+  },
+  "api-acceso-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "api-acceso-rechazado-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "api-prioridad-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "api-resumen-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "api-alertas-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "api-historial-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  },
+  "api-bandeja-375": {
+    "scrollWidth": 375,
+    "viewport": 375
+  }
+}

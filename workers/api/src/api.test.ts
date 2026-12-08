@@ -6,7 +6,7 @@ import { memoryRepository } from "../../../src/repo/memory.ts";
 import type { AdDay, Order } from "../../../src/types.ts";
 import type { DashboardData } from "../../../web/src/data/contract.ts";
 import { authenticate, hashToken, memoryAccessStore } from "./auth.ts";
-import { alertsFor, buildDashboard, noticesFor } from "./dashboard.ts";
+import { alertsFor, buildDashboard, noticesFor, severityFor } from "./dashboard.ts";
 import { handle, type Deps } from "./index.ts";
 import { memoryApiRepository, supabaseAccessStore, type ApiRepository } from "./repo.ts";
 
@@ -182,7 +182,14 @@ test("alertas reales: la regla del núcleo por día, agrupada en episodios con s
   const resolved = alertsFor([...rows.filter((r) => !(r.campaignId === "c2" && r.date === "2026-12-07")), ad("2026-12-07", "c2", 5000, 2)], RANGE);
   assert.equal(resolved[0].status, "resuelta");
   assert.equal(resolved[0].days, 3);
-  assert.equal(resolved[0].severity, "media");
+  assert.equal(resolved[0].severity, "alta"); // 15.000 de 33.000 de la ventana
+});
+
+test("alertas reales: la severidad sale de la parte del gasto de la ventana", () => {
+  assert.equal(severityFor(0.25), "alta");
+  assert.equal(severityFor(0.249), "media");
+  assert.equal(severityFor(0.1), "media");
+  assert.equal(severityFor(0.099), "baja");
 });
 
 test("avisos reales: hora de Argentina, primera línea como título, solo los del período", () => {
