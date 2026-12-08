@@ -1,5 +1,6 @@
 import type { AdDay, Order } from "../types.ts";
-import type { AlertRecord, Repository, SyncRun } from "./repository.ts";
+import type { AlertRecord, ReportRecord, Repository, SyncRun } from "./repository.ts";
+import type { WeeklyFacts } from "../report/facts.ts";
 
 const PAGE = 1000;
 const CHUNK = 500;
@@ -100,6 +101,32 @@ export function supabaseRepository(opts: { url: string; key: string; fetch: type
           error: r.error ?? null,
         },
       ]),
+    saveReport: (brandId, r) =>
+      upsert("reports", "brand_id,week_start", [
+        {
+          brand_id: brandId,
+          week_start: r.weekStart,
+          status: r.status,
+          body: r.body,
+          source: r.source,
+          facts: r.facts,
+          created_at: r.createdAt,
+          sent_at: r.sentAt,
+        },
+      ]),
+    async listReports(brandId) {
+      return (await list("reports", brandId, "week_start")).map(
+        (r): ReportRecord => ({
+          weekStart: String(r.week_start),
+          status: r.status as ReportRecord["status"],
+          body: r.body === null || r.body === undefined ? null : String(r.body),
+          source: (r.source ?? null) as ReportRecord["source"],
+          facts: r.facts as WeeklyFacts,
+          createdAt: String(r.created_at),
+          sentAt: r.sent_at === null || r.sent_at === undefined ? null : String(r.sent_at),
+        }),
+      );
+    },
     async listOrders(brandId) {
       return (await list("orders", brandId, "created_at,id")).map(
         (r): Order => ({

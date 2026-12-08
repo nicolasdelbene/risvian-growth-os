@@ -281,3 +281,51 @@
 **Qué se decide**: `isAuthError` (alias `isAuthRejected`) devuelve verdadero para 401, 403 y 400 con `error.code` 190, con cualquier subcódigo. `fetchOrders` manda `created_at_max` como `<to>T23:59:59` cuando `to` es una fecha sola.
 **Por qué**: la documentación de Meta define 190 como token vencido o revocado pero no fija el estado HTTP (abierto en `docs/research/2026-12-08-meta-error-190.md`). Con solo la fecha, el límite era el comienzo del día y se perdían los pedidos del último día.
 **La invalidaría**: que Meta devuelva el 190 con un estado distinto de 400, o que Tiendanube interprete `T23:59:59` sin zona de otro modo que el esperado (❓ la zona horaria de la tienda no está verificada).
+
+## 2026-12-08 · [informe-semanal] La clave de la semana es el lunes `YYYY-MM-DD` de la semana lunes a domingo anterior, en UTC
+
+**Qué se decide**: `previousWeek(now)` devuelve `{from: lunes, to: domingo}` de la última semana completa antes del día de `now` (UTC); `reports.week_start` es ese lunes, tipo `date`. Una corrida tardía (martes, reintento manual) informa la misma semana.
+**Por qué**: la spec fija lunes a domingo en UTC y la clave `brand_id + week_start`; tomar la semana completa anterior y no "los últimos 7 días" hace que cualquier corrida de esa semana caiga sobre la misma fila. Se descartó guardar el número ISO de semana: un `date` se compara y se lee sin cálculo.
+**La invalidaría**: que la semana pase a medirse en la zona horaria de la marca.
+
+## 2026-12-08 · [informe-semanal] `reports.facts` guarda `WeeklyFacts` sin formato
+
+**Qué se decide**: `facts jsonb` es el objeto `weeklyFacts(...)` tal cual (números, `null` donde el divisor es cero, campos en camelCase). El texto formateado no se guarda: sale de `formatFacts(facts)`.
+**Por qué**: los números calculados por código son la fuente; el panel (spec 010 en adelante) puede formatearlos con la misma función y verificar el texto contra ellos. Se descartó guardar `FormattedFacts`: son cadenas, no se pueden graficar ni comparar.
+**La invalidaría**: que el panel necesite los hechos en otra forma o que `WeeklyFacts` cambie de campos sin migración de datos.
+
+## 2026-12-08 · [informe-semanal] La semana sin ventas ni gasto es una fila `status = 'skipped'` en `reports`
+
+**Qué se decide**: `reports.status` es `generated` o `skipped`. `skipped` (ventas cobradas y gasto en cero) lleva `body`, `source` y `sent_at` nulos y `facts` guardados; un `check` de la tabla lo exige. La fila bloquea la semana: una segunda corrida no regenera ni envía.
+**Por qué**: "queda registro skipped" necesita persistir, y la misma fila da la idempotencia sin estado aparte. Se descartó `source = 'skipped'` (mezcla de dónde salió el texto con si lo hay) y se descartó registrarlo solo en el log (se pierde y no frena una segunda corrida).
+**La invalidaría**: que una semana vacía deba avisarse a la marca.
+
+## 2026-12-08 · [informe-semanal] El semanal sincroniza la marca antes de calcular y no informa si la sincronización falla
+
+**Qué se decide**: `runWeeklyForAllBrands` corre su propio `syncBrand` por marca; con `sync_runs` en `error` la marca queda `error` en el resultado y el log, sin fila en `reports`. No marca `needs_reconnect` ni manda aviso de reconexión: eso queda en el diario.
+**Por qué**: el diario y el semanal disparan a la misma hora del lunes; el domingo recién queda completo en la base cuando termina el diario, y leer la base sin sincronizar compite con él. Informar con datos a medias daría números falsos. Se descartó mover el cron semanal (la spec fija lunes 11:00 UTC) y se descartó informar igual con lo guardado.
+**La invalidaría**: que el cron semanal se mueva a una hora posterior al diario; entonces puede leer la base sin sincronizar.
+
+## 2026-12-08 · [informe-semanal] `reports.sent_at` es el estado de enviado del informe; no usa `sent_alerts`
+
+**Qué se decide**: el informe se guarda antes de enviarse; `deliver` recibe un `SentStore` cuyo `add` escribe `sent_at`. Fila con `sent_at`: no se reenvía. Fila sin `sent_at` (todos los canales fallaron): la corrida siguiente de la misma semana reenvía el texto guardado sin regenerarlo.
+**Por qué**: la clave de la spec es `brand_id + week_start`, no el hash del texto; un texto de IA distinto en un reintento escaparía a `sent_alerts`. Guardar antes de enviar evita perder un texto ya pagado al modelo.
+**La invalidaría**: que se pida reenviar un informe a pedido de la marca.
+
+## 2026-12-08 · [informe-semanal] Sin cliente del modelo se llama a `templateReport` directo; `source` se traduce a `ai`/`template`
+
+**Qué se decide**: sin `ANTHROPIC_API_KEY` o sin `LLM_MODEL` el Worker no arma cliente y guarda `templateReport(weeklyFacts(...))`; con cliente usa `weeklyReport` (spec 006) sin cambios. `weeklyReport` devuelve `ia`/`plantilla`; la tabla guarda `ai`/`template` como nombra la spec.
+**Por qué**: es el mismo texto que `weeklyReport` devuelve cuando la IA falla, sin dos intentos simulados ni problemas falsos en el resultado. Se descartó pasar un cliente que siempre falla.
+**La invalidaría**: que `weeklyReport` cambie su salida de plantilla.
+
+## 2026-12-08 · [informe-semanal] El cron semanal es `0 11 * * MON` y el despacho exige la expresión exacta
+
+**Qué se decide**: `wrangler.toml` declara `crons = ["0 11 * * *", "0 11 * * MON"]`; `pickJob` compara `event.cron` con esas dos cadenas y cualquier otra no corre nada (una línea de log). El chequeo S009-C9 pasa a exigir que el cron diario esté en el arreglo, no que sea el único.
+**Por qué**: en Cloudflare el día 1 es domingo (developers.cloudflare.com/workers/configuration/cron-triggers, leído el 2026-12-08); `MON` no se confunde. `controller.cron` trae la expresión que disparó el evento. S009-C9 exigía un arreglo de un solo elemento y la spec 013 manda agregar el segundo.
+**La invalidaría**: que Cloudflare cambie la numeración o el contenido de `controller.cron`.
+
+## 2026-12-08 · [datos] La migración del informe semanal es `0005_reports.sql`, con hueco en 0003
+
+**Qué se decide**: el archivo se llama como lo nombra la spec. 0004 está reservado por la spec 011; 0003 queda sin usar en esta rama.
+**Por qué**: la spec y su eval nombran 0005; renumerar abriría un cruce con la spec 011. ❓ Si 0003 nunca llega, lo decide la persona al aplicar.
+**La invalidaría**: que se adopte otra convención de numeración de migraciones.

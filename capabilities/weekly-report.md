@@ -11,6 +11,22 @@ flowchart TD
   V -- falla 1 --> R[reintento con el motivo]
   R --> L
   V -- falla 2 --> T[templateReport sin IA]
+  CW[cron lunes 11:00 UTC] --> WK[runWeeklyForAllBrands: semana lunes a domingo anterior]
+  WK --> EX{ya hay fila en reports para la semana?}
+  EX -- skipped o enviada --> FIN[nada que hacer]
+  EX -- guardada sin enviar --> SEND[deliver del texto guardado]
+  EX -- no --> SY[syncBrand de la marca]
+  SY -- error --> ERR[resultado error, sigue la proxima marca]
+  SY -- ok --> F
+  F --> Z{ventas y gasto en cero?}
+  Z -- si --> SK[reports status skipped, sin envio]
+  Z -- no --> M{hay ANTHROPIC_API_KEY y LLM_MODEL?}
+  M -- no --> T
+  M -- si --> X
+  IA --> SV[reports: una fila por marca y semana]
+  T --> SV
+  SV --> SEND
+  SEND --> SA[reports.sent_at]
 ```
 
 ## Purpose
@@ -77,3 +93,63 @@ Evals: S006-C8
 #### Scenario: Una clave pegada en un archivo
 - WHEN un archivo del repo contiene una clave con forma de clave de Anthropic
 - THEN el chequeo S006-C8 da FAIL
+
+### Requirement: Cada lunes cada marca activa recibe su informe sin que una falla frene a las demás
+`runWeeklyForAllBrands` SHALL correr cada marca activa por separado sobre la semana lunes a domingo anterior en UTC, SHALL sincronizar la marca, generar el informe, guardarlo en `reports` y enviarlo por los canales de `brands.notify`, y SHALL dejar `error` en el resultado y en el log de la marca que falla sin frenar a las demás.
+Evals: S013-C1, S013-C2
+
+#### Scenario: Tres marcas, una con Meta caído
+- WHEN Meta responde 500 para una de tres marcas
+- THEN las otras dos guardan y envían su informe AND la fallida queda `error` en el resultado, en el log y en `sync_runs` AND no se guarda ni envía informe para ella
+
+### Requirement: Un informe por marca y semana
+`runWeeklyForAllBrands` SHALL guardar una sola fila por `brand_id` y `week_start` y SHALL no reenviar un informe con `sent_at`; un informe guardado sin `sent_at` SHALL reenviarse con el mismo texto en la corrida siguiente.
+Evals: S013-C3
+
+#### Scenario: Dos corridas el mismo lunes
+- WHEN el proceso semanal corre dos veces para la misma semana
+- THEN el canal recibe un solo envío por marca AND las filas de `reports` no cambian
+
+#### Scenario: Semana siguiente
+- WHEN el proceso corre el lunes siguiente
+- THEN se guarda y envía un informe nuevo con el nuevo `week_start`
+
+### Requirement: Sin credenciales del modelo el informe programado es el de plantilla
+`runWeeklyForAllBrands` SHALL guardar y enviar `templateReport` con `source = 'template'` cuando no hay cliente del modelo, y SHALL usar `weeklyReport` cuando lo hay, guardando `source = 'ai'` solo si el texto de la IA pasó `verify`.
+Evals: S013-C4, S013-C5
+
+#### Scenario: Sin ANTHROPIC_API_KEY ni LLM_MODEL
+- WHEN el Worker corre sin cliente del modelo
+- THEN el informe guardado es `templateReport` de sus hechos AND `source` es `template`
+
+#### Scenario: IA que inventa un número
+- WHEN la IA falsa devuelve dos veces un número que no está en los hechos
+- THEN se guarda la plantilla con `source = 'template'`
+
+#### Scenario: IA correcta
+- WHEN la IA falsa devuelve un texto que pasa `verify`
+- THEN se guarda y envía ese texto con `source = 'ai'`
+
+### Requirement: Una semana sin ventas ni gasto queda skipped
+`runWeeklyForAllBrands` SHALL guardar una fila `status = 'skipped'` sin texto ni envío cuando las ventas cobradas y el gasto de la semana son cero, y SHALL no llamar al modelo ni a los canales.
+Evals: S013-C6
+
+#### Scenario: Semana vacía
+- WHEN la marca no tiene ventas cobradas ni gasto en la semana
+- THEN ningún canal recibe envíos AND `reports` tiene una fila `skipped` con `body` nulo
+
+### Requirement: La tabla reports se aísla por marca
+`db/migrations/0005_reports.sql` SHALL crear `reports` con `brand_id`, clave `(brand_id, week_start)`, RLS habilitado y una política por marca.
+Evals: S013-C8
+
+#### Scenario: Lectura de la migración
+- WHEN se revisa `0005_reports.sql`
+- THEN la tabla tiene `brand_id`, `week_start`, `body`, `source`, `facts`, `created_at` y `sent_at` AND RLS AND una política
+
+### Requirement: El informe programado no expone secretos
+`runWeeklyForAllBrands` SHALL producir logs, resultados y filas de `reports` y `sync_runs` sin tokens, claves ni destinos, aunque las respuestas de los conectores, los canales o el modelo los contengan.
+Evals: S013-C9
+
+#### Scenario: Fallas que arrastran el token y la clave del modelo
+- WHEN un conector responde con el token en el cuerpo, Telegram falla y el modelo falla con la clave en el mensaje
+- THEN ninguno de esos valores aparece en logs, resultados ni filas
