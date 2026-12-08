@@ -1,0 +1,32 @@
+{
+  "synthetic": true,
+  "description": "Sin anuncios: ventas sin ningún día de anuncios; todo lo que depende del gasto queda sin dato.",
+  "input": {
+    "range": { "from": "2026-11-23", "to": "2026-11-29" },
+    "orders": [
+      { "id": "s3-1", "createdAt": "2026-11-23T10:00:00Z", "status": "paid", "total": 12000, "currency": "ARS" },
+      { "id": "s3-2", "createdAt": "2026-11-27T10:00:00Z", "status": "paid", "total": 18000, "currency": "ARS" },
+      { "id": "s3-3", "createdAt": "2026-11-21T10:00:00Z", "status": "paid", "total": 25000, "currency": "ARS" }
+    ],
+    "adDays": []
+  },
+  "expected": {
+    "range": { "from": "2026-11-23", "to": "2026-11-29" },
+    "previousRange": { "from": "2026-11-16", "to": "2026-11-22" },
+    "currency": "ARS",
+    "sales": 30000,
+    "previousSales": 25000,
+    "salesChangePct": 20,
+    "paidOrders": 2,
+    "spend": 0,
+    "previousSpend": 0,
+    "spendChangePct": null,
+    "purchases": 0,
+    "efficiency": null,
+    "previousEfficiency": null,
+    "cpa": null,
+    "bestCampaign": null,
+    "worstCampaign": null,
+    "strongDrop": false
+  }
+}

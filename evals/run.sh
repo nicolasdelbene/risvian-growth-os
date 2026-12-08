@@ -153,5 +153,56 @@ s002_test S005-C5 src/sync.test.ts 3
 s005_c6
 s005_c7
 
+# ---- Spec 006 · informe semanal con IA ----
+
+s006_c1() {
+  local out
+  if out=$($NODE --test src/llm/*.test.ts src/report/*.test.ts 2>&1); then ok S006-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S006-C1; ev "$out"; fi
+}
+
+s006_c2() {
+  local n
+  n=$(find evals/cases/weekly -name '*.json' | wc -l | tr -d ' ')
+  if [ "$n" != 6 ]; then ko S006-C2; ev "hay $n casos en evals/cases/weekly, se esperan 6"; return; fi
+  s002_test S006-C2 src/report/facts.test.ts 7 'caso |casos sintéticos'
+}
+
+# Además de los tests del cliente: ningún nombre de modelo escrito en el código (llega por LLM_MODEL).
+s006_c6() {
+  local hits
+  hits=$(grep -rnE '"claude-[a-z0-9]|claude-(opus|sonnet|haiku|fable)' src scripts 2>/dev/null)
+  if [ -n "$hits" ]; then ko S006-C6; ev "nombre de modelo en el código: $hits"; return; fi
+  s002_test S006-C6 src/llm/claude.test.ts 5
+}
+
+s006_c8() {
+  local files hits vals val bad=0 f
+  files=$(git ls-files --cached --others --exclude-standard | grep -vE '^\.env$')
+  hits=$(printf '%s\n' "$files" | xargs grep -lE 'sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}' 2>/dev/null)
+  if [ -n "$hits" ]; then bad=1; ev "patrón de clave en: $hits"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if printf '%s\n' "$files" | xargs grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en un archivo versionado"; fi
+    done <<< "$vals"
+  fi
+  grep -qE '^(ANTHROPIC_API_KEY|LLM_MODEL)=$' .env.example || { bad=1; ev ".env.example no trae ANTHROPIC_API_KEY/LLM_MODEL vacías"; }
+  [ "$(grep -cE '^(ANTHROPIC_API_KEY|LLM_MODEL)=$' .env.example)" = 2 ] || { bad=1; ev ".env.example debe traer las 2 variables del LLM vacías"; }
+  for f in evals/cases/weekly/*.json; do
+    grep -qE '"synthetic": true' "$f" || { bad=1; ev "$f no se declara sintético"; }
+  done
+  if [ "$bad" = 0 ]; then ok S006-C8; ev "sin claves ni valores de .env en archivos versionados; casos declarados sintéticos"; else ko S006-C8; fi
+}
+
+s006_c1
+s006_c2
+s002_test S006-C3 src/report/verify.test.ts 4 '^verify (acepta|rechaza)'
+s002_test S006-C4 src/report/weekly.test.ts 2 '^weekly con IA (que inventa un número dos veces|correcta)'
+s002_test S006-C5 src/report/weekly.test.ts 1 '^prompt:'
+s006_c6
+s002_test S006-C7 src/report/template.test.ts 6 '^plantilla '
+s006_c8
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]
