@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { supabaseSentStore, textHash } from "./store.ts";
 import { supabaseDirectory } from "./directory.ts";
 import { parseEnv, seedBrandCredentials } from "./seed.ts";
-import { decryptCredential } from "./credentials.ts";
+import { decryptCredential } from "../../../src/crypto/credentials.ts";
 
 const URL_ = "https://proyecto-sintetico.ejemplo.test";
 const SERVICE = "service-key-canary-333";

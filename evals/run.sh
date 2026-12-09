@@ -248,8 +248,9 @@ s004_test() {
 s004_c9() {
   local f=workers/tiendanube/wrangler.toml
   if [ ! -f "$f" ]; then ko S004-C9; ev "falta $f"; return; fi
-  # Solo se permiten name, main y compatibility_date como asignaciones; lo demás son comentarios.
-  if grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[[:space:]]*(name|main|compatibility_date)[[:space:]]*=' | grep -q .; then ko S004-C9; ev "wrangler.toml tiene líneas con valores inesperadas"; return; fi
+  # Solo se permiten name, main y compatibility_date como asignaciones, y desde la spec 012 las rutas
+  # ([[routes]], pattern, zone_name); lo demás son comentarios.
+  if grep -vE '^[[:space:]]*(#|$)' "$f" | grep -vE '^[[:space:]]*(name|main|compatibility_date|pattern|zone_name)[[:space:]]*=|^\[\[routes\]\]$' | grep -q .; then ko S004-C9; ev "wrangler.toml tiene líneas con valores inesperadas"; return; fi
   if grep -qE 'EAA[A-Za-z0-9]{20,}|(SECRET|KEY|TOKEN)[A-Z_]*[[:space:]]*=[[:space:]]*"[^"]+"' "$f"; then ko S004-C9; ev "valor de secreto en wrangler.toml"; return; fi
   ok S004-C9; ev "wrangler.toml existe y solo nombra variables en comentarios"
 }
@@ -460,12 +461,13 @@ s009_c8() {
 s009_c9() {
   local good=1 f=workers/daily/wrangler.toml
   [ -f "$f" ] || { ko S009-C9; ev "falta $f"; return; }
-  grep -qE '^crons[[:space:]]*=[[:space:]]*\["0 11 \* \* \*"\]' "$f" || { good=0; ev "no declara el cron de las 11:00 UTC"; }
+  # Spec 013 suma el cron semanal al mismo arreglo: se exige que el diario siga declarado.
+  grep -qE '^crons[[:space:]]*=[[:space:]]*\[(.*, *)?"0 11 \* \* \*"(, *.*)?\]' "$f" || { good=0; ev "no declara el cron de las 11:00 UTC"; }
   grep -qE '^\[triggers\]' "$f" || { good=0; ev "falta [triggers]"; }
   grep -iE '^[[:space:]]*[A-Za-z_]*(SECRET|TOKEN|KEY|PASSWORD)[A-Za-z_]*[[:space:]]*=' "$f" && { good=0; ev "asigna un secreto"; }
   grep -E 'EAA[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|sb_secret_|=[[:space:]]*"[A-Za-z0-9+/=_-]{24,}"' "$f" && { good=0; ev "valor con forma de secreto"; }
   grep -E '=[[:space:]]*"[^"]+"' "$f" | grep -vE '^(name|main|compatibility_date)[[:space:]]*=' | grep -q . && { good=0; ev "una variable trae valor"; }
-  if [ "$good" = 1 ]; then ok S009-C9; ev "$f declara crons = [\"0 11 * * *\"] y ninguna variable trae valor"; else ko S009-C9; fi
+  if [ "$good" = 1 ]; then ok S009-C9; ev "$f declara el cron \"0 11 * * *\" y ninguna variable trae valor"; else ko S009-C9; fi
 }
 
 s009_c1
@@ -629,6 +631,253 @@ s011_c5
 s011_c6
 s008_vitest S011-C7 src/auth/ingreso.test.tsx "render del ingreso: inicial, enviado, error, enlace vencido, selector; sesión vencida por 7 días vuelve al ingreso"
 s011_c8
+
+# ---- Spec 015 · endurecimiento de conectores ----
+
+s015_c1() {
+  local out
+  if out=$($NODE --test 'src/**/*.test.ts' 'workers/**/*.test.ts' 2>&1); then ok S015-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S015-C1; ev "$out"; fi
+}
+
+s015_c4() {
+  local hits
+  hits=$(grep -rnE 'AES-GCM|subtle\.(encrypt|decrypt)' --include='*.ts' --include='*.js' --include='*.tsx' src workers scripts web 2>/dev/null | grep -v '^src/crypto/' | grep -v '/node_modules/')
+  if [ -z "$hits" ] && [ -f src/crypto/credentials.ts ]; then ok S015-C4; ev "AES-GCM solo en src/crypto/credentials.ts"; else ko S015-C4; ev "${hits:-falta src/crypto/credentials.ts}"; fi
+}
+
+s015_c6() {
+  local bad=0 hits val vals
+  hits=$(git ls-files | grep -v '^evals/run.sh$' | xargs grep -lE 'EAA[A-Za-z0-9]{20,}' 2>/dev/null)
+  if [ -n "$hits" ]; then bad=1; ev "patrón EAA en: $hits"; fi
+  if git ls-files --error-unmatch .env >/dev/null 2>&1; then bad=1; ev ".env está versionado"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if git ls-files -z | xargs -0 grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en archivos versionados"; fi
+    done <<< "$vals"
+  fi
+  if [ "$bad" = 0 ]; then ok S015-C6; ev "ningún archivo versionado trae el patrón EAA ni valores de .env"; else ko S015-C6; fi
+}
+
+s015_c1
+s002_test S015-C2 src/connectors/http.test.ts 1 '^C2 '
+s002_test S015-C3 src/crypto/credentials.test.ts 1 '^C3 '
+s015_c4
+s002_test S015-C5 src/connectors/tiendanube.test.ts 1 '^C5 '
+s015_c6
+
+# ---- Spec 013 · informe semanal programado ----
+
+s013_c1() {
+  local out
+  if out=$($NODE --test workers/daily/src/weekly.test.ts src/repo/reports.test.ts 2>&1); then ok S013-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S013-C1; ev "$out"; fi
+}
+
+s013_c7() {
+  local good=1 f=workers/daily/wrangler.toml
+  grep -qE '^crons[[:space:]]*=[[:space:]]*\["0 11 \* \* \*", "0 11 \* \* MON"\]' "$f" || { good=0; ev "$f no declara el cron diario y el semanal (lunes 11:00 UTC)"; }
+  grep -qF 'export const WEEKLY_CRON = "0 11 * * MON";' workers/daily/src/index.ts || { good=0; ev "WEEKLY_CRON no coincide con wrangler.toml"; }
+  if [ "$good" = 1 ]; then s002_test S013-C7 workers/daily/src/weekly.test.ts 1 '^W7 '; else ko S013-C7; fi
+}
+
+s013_c8() {
+  local sql=db/migrations/0005_reports.sql good=1 c
+  [ -f "$sql" ] || { ko S013-C8; ev "falta $sql"; return; }
+  grep -qiE '^create table reports \(' "$sql" || { good=0; ev "falta la tabla reports"; }
+  awk 'tolower($0) ~ /^create table reports / {f=1} f && /^  brand_id uuid not null references brands/ {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta brand_id en reports"; }
+  for c in week_start body source facts created_at sent_at; do
+    awk -v c="$c" 'tolower($0) ~ /^create table reports / {f=1} f && $1 == c {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta la columna $c"; }
+  done
+  grep -qiE 'primary key \(brand_id, week_start\)' "$sql" || { good=0; ev "falta la clave (brand_id, week_start)"; }
+  grep -qiE "^alter table reports enable row level security;" "$sql" || { good=0; ev "falta RLS en reports"; }
+  [ "$(grep -ciE '^create policy [a-z_]+ on reports$' "$sql")" = 1 ] || { good=0; ev "reports debe tener una política por marca"; }
+  if [ "$good" = 1 ]; then ok S013-C8; ev "reports con brand_id, clave (brand_id, week_start), RLS y una política"; else ko S013-C8; fi
+}
+
+s013_c1
+s002_test S013-C2 workers/daily/src/weekly.test.ts 1 '^W2 '
+s002_test S013-C3 workers/daily/src/weekly.test.ts 2 '^W3 '
+s002_test S013-C4 workers/daily/src/weekly.test.ts 1 '^W4 '
+s002_test S013-C5 workers/daily/src/weekly.test.ts 1 '^W5 '
+s002_test S013-C6 workers/daily/src/weekly.test.ts 1 '^W6 '
+s013_c7
+s013_c8
+s002_test S013-C9 workers/daily/src/weekly.test.ts 1 '^W9 '
+
+# ---- Spec 012 · despliegue en Cloudflare (todo estático: sin credenciales ni llamadas a Cloudflare) ----
+
+S012_WORKERS="api daily tiendanube meta"
+
+# C1: cada Worker con nombre, main, compatibility_date y sin valores en nombres *SECRET*|*TOKEN*|*KEY*.
+s012_c1() {
+  local w f bad=0 k
+  for w in $S012_WORKERS; do
+    f=workers/$w/wrangler.toml
+    [ -f "$f" ] || { bad=1; ev "falta $f"; continue; }
+    for k in name main compatibility_date; do
+      grep -qE "^$k = \"[^\"]+\"" "$f" || { bad=1; ev "$f: falta $k"; }
+    done
+  done
+  for f in workers/*/wrangler.toml web/wrangler.toml; do
+    if grep -vE '^[[:space:]]*#' "$f" | grep -iE '(SECRET|TOKEN|KEY)[A-Z_]*[[:space:]]*=[[:space:]]*"[^"]+"' | grep -q .; then bad=1; ev "$f: asignación con valor a un nombre de secreto"; fi
+    if grep -qE 'eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}|[0-9]{8,}:[A-Za-z0-9_-]{30,}' "$f"; then bad=1; ev "$f: valor con forma de clave"; fi
+  done
+  if [ "$bad" = 0 ]; then ok S012-C1; ev "4 wrangler.toml con name, main y compatibility_date, sin valores de secretos"; else ko S012-C1; fi
+}
+
+# C2: cron del proceso diario y directorio de assets del panel.
+s012_c2() {
+  local bad=0
+  grep -qE '^crons = \["[^"]+"(, "[^"]+")*\]' workers/daily/wrangler.toml || { bad=1; ev "daily sin cron"; }
+  grep -qE '^directory = "\./dist"' web/wrangler.toml || { bad=1; ev "web/wrangler.toml sin assets directory ./dist"; }
+  grep -qE '^dist$' web/.gitignore || { bad=1; ev "dist no queda ignorado"; }
+  grep -qxF '.wrangler/' .gitignore || { bad=1; ev ".wrangler/ no está en el .gitignore"; }
+  if [ "$bad" = 0 ]; then ok S012-C2; ev "daily: $(grep -E '^crons' workers/daily/wrangler.toml); web: assets ./dist; .wrangler/ ignorado"; else ko S012-C2; fi
+}
+
+# C3: dry-run lista las 5 piezas sin invocar wrangler (wrangler falso en PATH que falla si se lo llama).
+s012_c3() {
+  local tmp out rc bad=0 p
+  tmp=$(mktemp -d)
+  printf '#!/bin/sh\necho WRANGLER-LLAMADO >&2\nexit 99\n' > "$tmp/wrangler"; chmod +x "$tmp/wrangler"
+  out=$(PATH="$tmp:$PATH" SUPABASE_URL=https://ejemplo.test META_APP_ID=123 VITE_API_URL=https://api.ejemplo.test scripts/deploy.sh all --dry-run 2>&1); rc=$?
+  rm -rf "$tmp"
+  [ "$rc" = 0 ] || { bad=1; ev "rc=$rc: $out"; }
+  for p in api daily tiendanube meta web; do printf '%s\n' "$out" | grep -qE "^\[$p\] wrangler deploy" || { bad=1; ev "el plan no lista $p"; }; done
+  printf '%s\n' "$out" | grep -q WRANGLER-LLAMADO && { bad=1; ev "se invocó wrangler"; }
+  if [ "$bad" = 0 ]; then ok S012-C3; ev "exit 0, 5 piezas en el plan, wrangler falso nunca llamado"; else ko S012-C3; fi
+}
+
+# C4: sin la variable obligatoria falla con mensaje claro y sin imprimir valores.
+s012_c4() {
+  local out rc bad=0
+  out=$(env -u VITE_API_URL SUPABASE_URL=https://valor-secreto-canario.test META_APP_ID=canario-123 scripts/deploy.sh all --dry-run 2>&1); rc=$?
+  [ "$rc" != 0 ] || { bad=1; ev "salió 0 sin VITE_API_URL"; }
+  printf '%s\n' "$out" | grep -q 'falta la variable obligatoria VITE_API_URL' || { bad=1; ev "mensaje poco claro: $out"; }
+  printf '%s\n' "$out" | grep -qE 'canario' && { bad=1; ev "imprimió un valor"; }
+  if [ "$bad" = 0 ]; then ok S012-C4; ev "rc=$rc: $(printf '%s' "$out" | head -1)"; else ko S012-C4; fi
+}
+
+# C5: cada secreto del manual existe como nombre en el wrangler.toml o el código de su pieza, y los
+# secretos que declara cada wrangler.toml están todos en el manual.
+s012_c5() {
+  local bad=0 n=0 w name line decl
+  while IFS= read -r line; do
+    w=$(printf '%s' "$line" | awk -F'|' '{gsub(/ /,"",$2); print $2}'); name=$(printf '%s' "$line" | awk -F'|' '{gsub(/ /,"",$3); print $3}')
+    n=$((n + 1))
+    if ! grep -qF "$name" "workers/$w/wrangler.toml" && ! grep -rqF "$name" "workers/$w/src"; then bad=1; ev "$w: $name no existe en su wrangler.toml ni en su código"; fi
+  done < <(awk '/^## 3\. Secretos/ {f=1; next} /^## 4\./ {f=0} f' docs/deploy.md | grep -E '^\| (api|daily|tiendanube|meta) \| [A-Z_]+ \|')
+  for w in $S012_WORKERS; do
+    decl=$(grep -E '^#( +|.*: *)[A-Z][A-Z_]+' "workers/$w/wrangler.toml" | grep -oE '\b[A-Z][A-Z0-9]+(_[A-Z0-9]+)+\b' | grep -E 'SECRET|TOKEN|KEY' | grep -vE '^(SUPABASE_URL)$' | sort -u)
+    for name in $decl; do grep -qE "^\| $w \| $name \|" docs/deploy.md || { bad=1; ev "$w: $name declarado en wrangler.toml y ausente del manual"; }; done
+  done
+  [ "$n" -ge 12 ] || { bad=1; ev "el manual lista $n secretos (esperados 12)"; }
+  if [ "$bad" = 0 ]; then ok S012-C5; ev "$n secretos del manual cruzados con wrangler.toml/código"; else ko S012-C5; fi
+}
+
+# C6: la URL de la documentación de Cloudflare está en docs/research/.
+s012_c6() {
+  if grep -rqE 'https://developers\.cloudflare\.com/workers/static-assets/' docs/research/; then ok S012-C6; ev "$(grep -rlE 'developers\.cloudflare\.com/workers/static-assets/' docs/research/)"; else ko S012-C6; ev "falta la URL de Cloudflare en docs/research/"; fi
+}
+
+# C7: ningún archivo versionado contiene valores de .env (de existir) ni valores con forma de clave en
+# los archivos de despliegue; .env no está versionado. No imprime valores.
+s012_c7() {
+  local bad=0 line val hits f n=0
+  git ls-files --error-unmatch .env >/dev/null 2>&1 && { bad=1; ev ".env está versionado"; }
+  if [ -f .env ]; then
+    while IFS= read -r line; do
+      val=${line#*=}; val=${val%\"}; val=${val#\"}
+      [ "${#val}" -ge 8 ] || continue
+      n=$((n + 1))
+      hits=$(git grep -lF -e "$val" -- . ':!.env' 2>/dev/null | head -3)
+      [ -z "$hits" ] || { bad=1; ev "un valor de .env aparece en: $hits"; }
+    done < <(grep -E '^[A-Z_]+=' .env)
+  fi
+  for f in docs/deploy.md docs/deploy-checklist.md scripts/deploy.sh workers/*/wrangler.toml web/wrangler.toml; do
+    grep -qE 'eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}|[0-9]{8,}:[A-Za-z0-9_-]{30,}' "$f" && { bad=1; ev "$f: valor con forma de clave"; }
+  done
+  if [ "$bad" = 0 ]; then ok S012-C7; ev "$n valores de .env buscados en lo versionado (0 hallazgos); .env no versionado; archivos de despliegue sin valores con forma de clave"; else ko S012-C7; fi
+}
+
+s012_c1
+s012_c2
+s012_c3
+s012_c4
+s012_c5
+s012_c6
+s012_c7
+
+# ---- Spec 014 · agente Analista de Ads ----
+
+s014_c1() {
+  local out
+  if out=$($NODE --test src/agents/ src/repo/recommendations.test.ts 2>&1); then ok S014-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S014-C1; ev "$out"; fi
+}
+
+s014_c2() {
+  local n
+  n=$(find evals/cases/ads-analyst -name '*.json' | wc -l | tr -d ' ')
+  if [ "$n" != 8 ]; then ko S014-C2; ev "hay $n casos en evals/cases/ads-analyst, se esperan 8"; return; fi
+  s002_test S014-C2 src/agents/ads-analyst/ads-analyst.test.ts 9 '^C2 '
+}
+
+# Ningún fetch en el código del agente (más estricto que "ningún método distinto de GET") y ningún
+# método de escritura escrito en src/agents/; además el test que espía fetch en los 8 casos.
+s014_c7() {
+  local hits
+  [ -d src/agents ] || { ko S014-C7; ev "falta src/agents/"; return; }
+  hits=$(grep -rnE '\bfetch[[:space:]]*\(|XMLHttpRequest|graph\.facebook\.com' src/agents --include='*.ts' | grep -vE '\.test\.ts:' || true)
+  hits="$hits$(grep -rniE "method[[:space:]]*:[[:space:]]*[\"'\`](POST|PUT|PATCH|DELETE)" src/agents --include='*.ts' || true)"
+  if [ -n "$hits" ]; then ko S014-C7; ev "llamada de red o método de escritura en src/agents/: $hits"; return; fi
+  s002_test S014-C7 src/agents/ads-analyst/ads-analyst.test.ts 1 '^C7 '
+}
+
+s014_c8() {
+  local sql=db/migrations/0006_recommendations.sql good=1 c
+  [ -f "$sql" ] || { ko S014-C8; ev "falta $sql"; return; }
+  grep -qiE '^create table recommendations \(' "$sql" || { good=0; ev "falta la tabla recommendations"; }
+  awk 'tolower($0) ~ "^create table recommendations " {f=1} f && /^  brand_id uuid not null references brands/ {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta brand_id en recommendations"; }
+  for c in id agent rule subject title body priority status evidence window_start window_end created_at; do
+    awk -v c="$c" 'tolower($0) ~ "^create table recommendations " {f=1} f && $1 == c {found=1} f && /^\);/ {exit} END {exit !found}' "$sql" || { good=0; ev "falta la columna $c"; }
+  done
+  grep -qE '^  evidence jsonb not null' "$sql" || { good=0; ev "evidence no es jsonb not null"; }
+  grep -qiE '^  unique \(brand_id, rule, window_start, subject\)' "$sql" || { good=0; ev "falta la clave única (brand_id, rule, window_start, subject)"; }
+  grep -qiE '^alter table recommendations enable row level security;' "$sql" || { good=0; ev "falta RLS"; }
+  [ "$(grep -ciE '^create policy [a-z_]+ on recommendations$' "$sql")" = 1 ] || { good=0; ev "recommendations debe tener exactamente una política"; }
+  grep -qE "brand_id = \(auth\.jwt\(\) ->> 'brand_id'\)::uuid" "$sql" || { good=0; ev "la política no filtra por brand_id"; }
+  if [ "$good" = 1 ]; then ok S014-C8; ev "recommendations con brand_id, columnas de la spec, clave única de idempotencia, RLS y una política por marca"; else ko S014-C8; fi
+}
+
+s014_c9() {
+  local files hits vals val bad=0 f
+  files=$(git ls-files --cached --others --exclude-standard | grep -vE '^\.env$')
+  hits=$(printf '%s\n' "$files" | xargs grep -lE 'sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|[a-z0-9]{20}\.supabase\.co' 2>/dev/null | grep -v '^evals/run.sh$')
+  if [ -n "$hits" ]; then bad=1; ev "patrón de clave o proyecto real en: $hits"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if printf '%s\n' "$files" | xargs grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en un archivo versionado"; fi
+    done <<< "$vals"
+  fi
+  for f in evals/cases/ads-analyst/*.json; do
+    grep -qE '"synthetic": true' "$f" || { bad=1; ev "$f no se declara sintético"; }
+  done
+  grep -qE '^(SUPABASE_URL|SUPABASE_SERVICE_KEY|BRAND_ID)=$' .env.example || { bad=1; ev ".env.example no trae las variables de --save vacías"; }
+  if [ "$bad" = 0 ]; then ok S014-C9; ev "sin claves ni valores de .env en archivos versionados; los 8 casos se declaran sintéticos"; else ko S014-C9; fi
+}
+
+s014_c1
+s014_c2
+s002_test S014-C3 src/agents/ads-analyst/ads-analyst.test.ts 1 '^C3 '
+s002_test S014-C4 src/agents/ads-analyst/ads-analyst.test.ts 2 '^C4 '
+s002_test S014-C5 src/agents/ads-analyst/ads-analyst.test.ts 1 '^C5 '
+s002_test S014-C6 src/repo/recommendations.test.ts 2 '^C6 '
+s014_c7
+s014_c8
+s014_c9
 
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

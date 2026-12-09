@@ -1,0 +1,12 @@
+# Panel: Worker con assets estáticos (sin código). `scripts/deploy.sh web` construye `dist/` antes.
+name = "risvian-panel"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist"
+# Rutas del panel que no son archivos devuelven index.html.
+not_found_handling = "single-page-application"
+
+[[routes]]
+pattern = "app.risvian.com"
+custom_domain = true

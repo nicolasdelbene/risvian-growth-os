@@ -1,0 +1,88 @@
+{
+  "synthetic": true,
+  "description": "Ninguna compra en la cuenta ni en el período anterior: sin costo por compra de la cuenta ni variación; solo la regla 1, sobre el mínimo absoluto.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [],
+    "adDays": [
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-cero-601",
+        "campaignName": "Tráfico",
+        "spend": 2500,
+        "purchases": 0,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-cero-601",
+        "campaignName": "Tráfico",
+        "spend": 2500,
+        "purchases": 0,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-cero-602",
+        "campaignName": "Prueba chica",
+        "spend": 4,
+        "purchases": 0,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-23",
+        "campaignId": "cmp-cero-603",
+        "campaignName": "Pausada",
+        "spend": 0,
+        "purchases": 0,
+        "currency": "ARS"
+      },
+      {
+        "date": "2026-11-24",
+        "campaignId": "cmp-cero-603",
+        "campaignName": "Pausada",
+        "spend": 0,
+        "purchases": 0,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "adDays": 0,
+      "orders": 0
+    },
+    "findings": [
+      {
+        "rule": "spend-without-purchases",
+        "subject": "cmp-cero-601",
+        "subjectName": "Tráfico",
+        "evidence": [
+          {
+            "label": "Gasto de «Tráfico»",
+            "value": 5000,
+            "unit": "ARS",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Compras de «Tráfico»",
+            "value": 0,
+            "unit": "compras",
+            "source": "meta",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

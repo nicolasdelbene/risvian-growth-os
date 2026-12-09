@@ -30,6 +30,11 @@ flowchart TD
   DR --> AL
   DR --> AD
   DR --> BS
+  DC --> AA[ads-analyst]
+  AA --> LLM
+  AA -. guarda si se pide .-> BS
+  CRONW[cron lunes 11:00 UTC] --> WR
+  WR --> BS
 ```
 
 > Describe lo construido, nunca lo planeado — lo que falta vive en `specs/`.
@@ -47,6 +52,8 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 |---|---|
 | Tipos normalizados (`Order`, `AdDay`) | `src/types.ts` |
 | Conectores (parte pura `normalize*`, parte de red `fetch*`) | `src/connectors/tiendanube.ts`, `src/connectors/meta.ts` |
+| Error de conector (`HttpError` con `code`/`subcode` de Meta; `isAuthError`: 401, 403 o 400 con código 190) | `src/connectors/http.ts`, `docs/research/2026-12-08-meta-error-190.md` |
+| Cifrado AES-256-GCM de credenciales, único en el repo (clave por parámetro; descifra base64 de iv más cifrado y `<iv>.<cifrado>`) | `src/crypto/credentials.ts` |
 | Métricas (`marketingEfficiency`, `cpa`, `salesByDay`) | `src/metrics.ts` |
 | Alerta gasto sin compras (`detect`) | `src/alerts/spend-without-purchases.ts` |
 | Texto de la alerta (`renderAlert`) | `src/render.ts` |
@@ -66,10 +73,30 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 | Casos sintéticos del informe semanal (entrada y `weeklyFacts` esperado) | `evals/cases/weekly/*.json` |
 | Variables de canales y del LLM (vacías) | `.env.example` |
 | Migración Postgres (5 tablas, `brand_id`, RLS; no aplicada a ninguna base) | `db/migrations/0001_init.sql` |
-| Contrato `Repository` (todo método lleva `brandId`) | `src/repo/repository.ts` |
+| Contrato `Repository` (todo método lleva `brandId`; incluye `saveReport`/`listReports` de `reports`) | `src/repo/repository.ts` |
 | Implementaciones: memoria (tests) y Supabase por PostgREST con `fetch` inyectado | `src/repo/memory.ts`, `src/repo/supabase.ts` |
 | Sincronización de una marca (`syncBrand`: conectores, guardado, `sync_runs`) | `src/sync.ts` |
 | Tests (`node:test`, junto al código) | `src/**/*.test.ts` |
+
+## Agente Analista de Ads (`src/agents/ads-analyst/`)
+
+Código plano, sin framework de agentes. `analyze` calcula los hallazgos por código; la IA solo redacta y prioriza sobre la evidencia ya escrita. Nunca ejecuta nada ni llama a la red: devuelve recomendaciones `proposed`. Umbrales por defecto y criterios: `decisions.md`.
+
+| Pieza | Ruta |
+|---|---|
+| Reglas v1 (`analyze`, `DEFAULT_THRESHOLDS`, `validAdDay`, `validOrder`) | `src/agents/ads-analyst/rules.ts` |
+| Evidencia `{label, value, unit, source, window}`, formato y números permitidos | `src/agents/ads-analyst/evidence.ts` |
+| Prompt (`SYSTEM_PROMPT`, `buildPrompt`: hallazgos con id local `rN`, sin datos crudos) | `src/agents/ads-analyst/prompt.ts` |
+| Texto de plantilla por regla (`templateDraft`) | `src/agents/ads-analyst/template.ts` |
+| Flujo (`analyzeAds`: IA, un reintento, plantilla; `parseReply`; `recommendationId`) | `src/agents/ads-analyst/index.ts` |
+| Casos sintéticos (entrada, hallazgos y descartes esperados) | `evals/cases/ads-analyst/*.json` |
+| `Repository.saveRecommendations`/`listRecommendations` (primera escritura gana) | `src/repo/{repository,memory,supabase}.ts` |
+| Migración `recommendations` (clave única `(brand_id, rule, window_start, subject)`, RLS; no aplicada) | `db/migrations/0006_recommendations.sql` |
+| Corrida manual (últimos 7 días completos; IA opcional; flag `--save`) | `scripts/analyze-ads.ts` |
+
+Respuesta de la IA: JSON `{"recomendaciones":[{"id","titulo","cuerpo","prioridad"}]}`, una por hallazgo. Se acepta entera o se descarta entera. Variables de `--save`: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `BRAND_ID`.
+
+Tests: `node --experimental-strip-types --test src/agents/ src/repo/`.
 
 ## Conexión de Meta (`workers/meta/`)
 
@@ -82,7 +109,7 @@ Funciones puras `Request` -> `Response` para un Cloudflare Worker; `fetch`, alma
 | `state` firmado con HMAC, vence a los 10 minutos | `workers/meta/src/state.ts` |
 | Canje de código y extensión del token (Graph `v27.0`) | `workers/meta/src/meta-api.ts` |
 | Renovación (`refreshIfDue`, ventana de 10 días, `needsReconnect`) | `workers/meta/src/refresh.ts` |
-| AES-GCM y `TokenStore`/`memoryStore` (propios hasta unificar con la spec 004) | `workers/meta/src/crypto.ts`, `workers/meta/src/store.ts` |
+| `TokenStore` y `memoryStore`; el cifrado es el módulo común `src/crypto/credentials.ts` (formato `<iv>.<cifrado>`) | `workers/meta/src/store.ts` |
 | Configuración de ejemplo sin valores | `workers/meta/wrangler.toml` |
 | Fuentes de Meta y puntos abiertos | `docs/research/2026-12-08-meta-oauth.md` |
 
@@ -95,26 +122,32 @@ Runtime: Node con `--experimental-strip-types`, sin dependencias. Los agentes fu
 Canales: se activan los que tengan sus variables completas (`TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`; `RESEND_API_KEY` + `EMAIL_FROM` + `EMAIL_TO`), Telegram primero. Sin `--send` no se llama a ningún canal.
 
 IA: `ANTHROPIC_API_KEY` + `LLM_MODEL` (opcional `LLM_MAX_TOKENS`). El modelo nunca está escrito en el código. La IA recibe solo `formatFacts(weeklyFacts(...))`; si la IA no responde o su texto no pasa `verify` dos veces, el informe sale de `templateReport`.
-## Proceso diario (`workers/daily/`)
+## Proceso diario y semanal (`workers/daily/`)
 
-Cloudflare Worker con tarea programada (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados y entrega el aviso por los canales de `brands.notify`. Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
+Cloudflare Worker con dos crons: `0 11 * * *` (diario) y `0 11 * * MON` (semanal; en Cloudflare el `1` es domingo). `scheduled` pasa `event.cron` a `runScheduled`, que elige con `pickJob`; un cron desconocido solo deja una línea en el log.
+
+Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados y entrega el aviso por los canales de `brands.notify`. Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
 
 | Pieza | Ruta |
 |---|---|
 | Orquestación por marca (`runAllBrands`, `redact`) | `workers/daily/src/run.ts` |
-| Cifrado AES-GCM (`encryptCredential`, `decryptCredential`) y `loadBrandCredentials` | `workers/daily/src/credentials.ts` |
+| `loadBrandCredentials` (descifra con el módulo común `src/crypto/credentials.ts`) | `workers/daily/src/credentials.ts` |
 | Lecturas de servicio que cruzan marcas (`BrandDirectory`: marcas activas, credenciales, estado) | `workers/daily/src/directory.ts` |
 | `supabaseSentStore` sobre `sent_alerts` (hash SHA-256 con Web Crypto) | `workers/daily/src/store.ts` |
 | Canales por marca (`buildNotifiers`) y texto de reconexión (`reconnectText`) | `workers/daily/src/notify.ts` |
 | PostgREST mínimo compartido | `workers/daily/src/rest.ts` |
-| `scheduled` y `GET /health` | `workers/daily/src/index.ts` |
+| `scheduled`, despacho por cron (`pickJob`, `runScheduled`) y `GET /health` | `workers/daily/src/index.ts` |
+| Informe semanal por marca (`runWeeklyForAllBrands`, `previousWeek`) | `workers/daily/src/weekly.ts` |
+| Migración: `reports` (una fila por `brand_id` y `week_start`, RLS por marca) | `db/migrations/0005_reports.sql` |
 | Carga de credenciales desde `.env` (`seedBrandCredentials`) y su envoltorio | `workers/daily/src/seed.ts`, `scripts/seed-brand-credentials.ts` |
 | Migración: `brand_credentials`, `sent_alerts`, `brands.active`, `brands.notify` | `db/migrations/0002_credentials_and_sent.sql` |
 | Configuración de ejemplo sin valores | `workers/daily/wrangler.toml` |
 
+Semanal (lunes 11:00 UTC): para cada marca activa, la semana lunes a domingo anterior en UTC, clave `week_start` (el lunes). Si `reports` ya tiene la fila `skipped` o con `sent_at`, no hace nada; si está guardada sin `sent_at`, reenvía ese texto. Si no hay fila: `syncBrand` propio (el domingo se completa en la corrida diaria de la misma hora), `weeklyFacts` sobre lo guardado; ventas cobradas y gasto en cero dejan `status = 'skipped'` sin envío; si no, `weeklyReport` con `claudeFromEnv` (o `templateReport` sin `ANTHROPIC_API_KEY`/`LLM_MODEL`), guarda `status = 'generated'`, `source` `ai`/`template`, `facts` = `WeeklyFacts` sin formato, y entrega con `deliver`; `sent_at` es el estado de enviado (no usa `sent_alerts`). Una marca con sincronización fallida queda `error` en el resultado, el log y `sync_runs`, sin informe. Migración 0005 sin aplicar.
+
 Error de autorización: los conectores lanzan `HttpError` con el estado (`src/connectors/http.ts`); 401 y 403 marcan la credencial `needs_reconnect` y mandan un aviso de reconexión por día. `sync_runs` queda `error` igual.
 
-`brands.notify`: `{"telegram": {"chatId": "..."}, "email": {"to": "..."}}`. Claves de canal en el Worker: `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`. Base y cifrado: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `CRED_ENC_KEY` (32 bytes en base64).
+`brands.notify`: `{"telegram": {"chatId": "..."}, "email": {"to": "..."}}`. Claves de canal en el Worker: `TELEGRAM_BOT_TOKEN`, `RESEND_API_KEY`, `EMAIL_FROM`. Base y cifrado: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `CRED_ENC_KEY` (32 bytes en base64). Modelo del informe semanal: `ANTHROPIC_API_KEY` (secreto), `LLM_MODEL` (variable), `LLM_MAX_TOKENS` opcional.
 
 `SentStore` acepta métodos síncronos o asíncronos; `deliver` los espera y, si el registro del envío falla, no prueba el canal de respaldo.
 
@@ -126,7 +159,7 @@ Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin depend
 
 | Pieza | Ruta |
 |---|---|
-| Cifrado AES-GCM y firma HMAC-SHA256 | `workers/tiendanube/src/crypto.ts` |
+| Firma HMAC-SHA256 (el cifrado es el módulo común `src/crypto/credentials.ts`) | `workers/tiendanube/src/crypto.ts` |
 | `TokenStore` y `memoryStore()` (luego Supabase) | `workers/tiendanube/src/store.ts` |
 | `GET /oauth/tiendanube/callback` | `workers/tiendanube/src/oauth.ts` |
 | `POST /webhooks/tiendanube/{store-redact,customers-redact,customers-data-request}` | `workers/tiendanube/src/webhooks.ts` |
@@ -187,6 +220,8 @@ Variables nuevas del Worker: `SUPABASE_PUBLISHABLE_KEY`, `AUTH_REDIRECT_URL`.
 
 Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Con `VITE_API_URL`, la entrada es el ingreso por email (`web/src/auth/`): pedir el enlace, canjear la vuelta, `/api/me`, selector si hay más de una marca; sesión, verificador PKCE y marca elegida en `localStorage`, vencida a los 7 días sin uso; un 401 renueva una vez y si no vuelve al ingreso; "Cambiar de marca" y "Cerrar sesión" en la barra lateral. De respaldo, "Entrar con el código": el token de la marca (010) en `sessionStorage`, que un 401 borra. Sin `VITE_API_URL`, el proveedor es el fixture sintético, que arma los datos de cualquier rango. Lo que llega marcado `source: "example"` se rotula "Ejemplo". Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
 
+Barra lateral fija; en escritorio la persona la oculta o la muestra y la elección queda en `localStorage` (`risvian.sidebar`); bajo 1024 px es un menú desplegable.
+
 Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas.
 
 La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. Los únicos archivos de `web/src` que hacen llamadas de red son `web/src/data/apiProvider.ts` y `web/src/auth/client.ts`, y los dos hablan solo con el Worker.
@@ -216,3 +251,20 @@ La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memori
 Correrlo: `web/README.md`. Los evals instalan `web/node_modules` con `npm ci` si falta.
 
 Runtime del núcleo: Node con `--experimental-strip-types`, sin dependencias. Los agentes futuros leen solo los tipos normalizados.
+
+## Despliegue en Cloudflare (`scripts/deploy.sh`, `docs/deploy.md`)
+
+Cinco piezas, cada una con su `wrangler.toml` sin secretos:
+
+| Pieza | Config | Dirección |
+|---|---|---|
+| panel (Worker con assets de `web/dist`, modo SPA) | `web/wrangler.toml` | dominio `app.risvian.com` |
+| `api` | `workers/api/wrangler.toml` | routes `api.risvian.com/api/*`, `/health` |
+| `tiendanube` | `workers/tiendanube/wrangler.toml` | routes `api.risvian.com/oauth/tiendanube/*`, `/webhooks/tiendanube/*` |
+| `meta` | `workers/meta/wrangler.toml` | route `api.risvian.com/oauth/meta/*`; cron `0 6 * * *` |
+| `daily` | `workers/daily/wrangler.toml` | sin route; cron `0 11 * * *`; `/health` en su `workers.dev` |
+
+- `scripts/deploy.sh <pieza|all> [--dry-run]`: variables no secretas obligatorias del entorno (`SUPABASE_URL` en `api` y `daily`, `META_APP_ID` en `meta`, `VITE_API_URL` en `web`) pasadas con `--var`; con `--dry-run` no llama a `wrangler` ni a `npm`.
+- Secretos: `wrangler secret put`; la tabla pieza → nombre → origen está en `docs/deploy.md`.
+- `.wrangler/` está en `.gitignore`.
+- Abiertos (en `docs/deploy.md`): `workers/meta/src/index.ts` no exporta `default` (no se puede servir ni correr su cron); `tiendanube` guarda tokens en memoria.

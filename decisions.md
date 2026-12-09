@@ -337,3 +337,141 @@
 **Qué se decide**: `db/migrations/0004_brand_members.sql`. `brand_members.user_id` referencia `auth.users(id)` con borrado en cascada; las dos tablas tienen RLS y una política de lectura de las filas propias (`auth.uid()` y el email del JWT), sin políticas de escritura: escribe solo el Worker con la clave de servicio.
 **Por qué**: la 0003 es `brand_access`. Las políticas de 0001 leen un claim `brand_id` que los JWT de Supabase Auth no traen; por eso el Worker sigue leyendo los datos con la clave de servicio y la autorización por marca la hace `resolveBrand`.
 **La invalidaría**: que el panel lea la base directo con el JWT de la persona: entonces las políticas de 0001 tienen que pasar a `exists (select 1 from brand_members …)`.
+
+## 2026-12-08 · [conectores] Un solo módulo de cifrado de credenciales; el descifrado reconoce los dos formatos guardados
+
+**Qué se decide**: `src/crypto/credentials.ts` es la única implementación de AES-256-GCM. Cifra en `base64(iv || cifrado)` por defecto y en `<iv>.<cifrado>` si se pide `"dotted"` (Meta lo pide, para no cambiar lo guardado). Descifra los dos. La clave llega por parámetro; `CRED_ENC_KEY`, `TOKEN_ENC_KEY` y `TOKEN_KEY` siguen separadas.
+**Por qué**: tres copias podían divergir; los dos formatos ya existen en datos guardados y cambiarlos exigiría migrar. Unificar las claves queda fuera de alcance y no se toca.
+**La invalidaría**: que se unifique el almacenamiento de tokens en `brand_credentials` y se migre a un solo formato.
+
+## 2026-12-08 · [conectores] El 400 con código 190 de Meta es credencial rechazada; `fetchOrders` cubre el día final
+
+**Qué se decide**: `isAuthError` (alias `isAuthRejected`) devuelve verdadero para 401, 403 y 400 con `error.code` 190, con cualquier subcódigo. `fetchOrders` manda `created_at_max` como `<to>T23:59:59` cuando `to` es una fecha sola.
+**Por qué**: la documentación de Meta define 190 como token vencido o revocado pero no fija el estado HTTP (abierto en `docs/research/2026-12-08-meta-error-190.md`). Con solo la fecha, el límite era el comienzo del día y se perdían los pedidos del último día.
+**La invalidaría**: que Meta devuelva el 190 con un estado distinto de 400, o que Tiendanube interprete `T23:59:59` sin zona de otro modo que el esperado (❓ la zona horaria de la tienda no está verificada).
+
+## 2026-12-08 · [informe-semanal] La clave de la semana es el lunes `YYYY-MM-DD` de la semana lunes a domingo anterior, en UTC
+
+**Qué se decide**: `previousWeek(now)` devuelve `{from: lunes, to: domingo}` de la última semana completa antes del día de `now` (UTC); `reports.week_start` es ese lunes, tipo `date`. Una corrida tardía (martes, reintento manual) informa la misma semana.
+**Por qué**: la spec fija lunes a domingo en UTC y la clave `brand_id + week_start`; tomar la semana completa anterior y no "los últimos 7 días" hace que cualquier corrida de esa semana caiga sobre la misma fila. Se descartó guardar el número ISO de semana: un `date` se compara y se lee sin cálculo.
+**La invalidaría**: que la semana pase a medirse en la zona horaria de la marca.
+
+## 2026-12-08 · [informe-semanal] `reports.facts` guarda `WeeklyFacts` sin formato
+
+**Qué se decide**: `facts jsonb` es el objeto `weeklyFacts(...)` tal cual (números, `null` donde el divisor es cero, campos en camelCase). El texto formateado no se guarda: sale de `formatFacts(facts)`.
+**Por qué**: los números calculados por código son la fuente; el panel (spec 010 en adelante) puede formatearlos con la misma función y verificar el texto contra ellos. Se descartó guardar `FormattedFacts`: son cadenas, no se pueden graficar ni comparar.
+**La invalidaría**: que el panel necesite los hechos en otra forma o que `WeeklyFacts` cambie de campos sin migración de datos.
+
+## 2026-12-08 · [informe-semanal] La semana sin ventas ni gasto es una fila `status = 'skipped'` en `reports`
+
+**Qué se decide**: `reports.status` es `generated` o `skipped`. `skipped` (ventas cobradas y gasto en cero) lleva `body`, `source` y `sent_at` nulos y `facts` guardados; un `check` de la tabla lo exige. La fila bloquea la semana: una segunda corrida no regenera ni envía.
+**Por qué**: "queda registro skipped" necesita persistir, y la misma fila da la idempotencia sin estado aparte. Se descartó `source = 'skipped'` (mezcla de dónde salió el texto con si lo hay) y se descartó registrarlo solo en el log (se pierde y no frena una segunda corrida).
+**La invalidaría**: que una semana vacía deba avisarse a la marca.
+
+## 2026-12-08 · [informe-semanal] El semanal sincroniza la marca antes de calcular y no informa si la sincronización falla
+
+**Qué se decide**: `runWeeklyForAllBrands` corre su propio `syncBrand` por marca; con `sync_runs` en `error` la marca queda `error` en el resultado y el log, sin fila en `reports`. No marca `needs_reconnect` ni manda aviso de reconexión: eso queda en el diario.
+**Por qué**: el diario y el semanal disparan a la misma hora del lunes; el domingo recién queda completo en la base cuando termina el diario, y leer la base sin sincronizar compite con él. Informar con datos a medias daría números falsos. Se descartó mover el cron semanal (la spec fija lunes 11:00 UTC) y se descartó informar igual con lo guardado.
+**La invalidaría**: que el cron semanal se mueva a una hora posterior al diario; entonces puede leer la base sin sincronizar.
+
+## 2026-12-08 · [informe-semanal] `reports.sent_at` es el estado de enviado del informe; no usa `sent_alerts`
+
+**Qué se decide**: el informe se guarda antes de enviarse; `deliver` recibe un `SentStore` cuyo `add` escribe `sent_at`. Fila con `sent_at`: no se reenvía. Fila sin `sent_at` (todos los canales fallaron): la corrida siguiente de la misma semana reenvía el texto guardado sin regenerarlo.
+**Por qué**: la clave de la spec es `brand_id + week_start`, no el hash del texto; un texto de IA distinto en un reintento escaparía a `sent_alerts`. Guardar antes de enviar evita perder un texto ya pagado al modelo.
+**La invalidaría**: que se pida reenviar un informe a pedido de la marca.
+
+## 2026-12-08 · [informe-semanal] Sin cliente del modelo se llama a `templateReport` directo; `source` se traduce a `ai`/`template`
+
+**Qué se decide**: sin `ANTHROPIC_API_KEY` o sin `LLM_MODEL` el Worker no arma cliente y guarda `templateReport(weeklyFacts(...))`; con cliente usa `weeklyReport` (spec 006) sin cambios. `weeklyReport` devuelve `ia`/`plantilla`; la tabla guarda `ai`/`template` como nombra la spec.
+**Por qué**: es el mismo texto que `weeklyReport` devuelve cuando la IA falla, sin dos intentos simulados ni problemas falsos en el resultado. Se descartó pasar un cliente que siempre falla.
+**La invalidaría**: que `weeklyReport` cambie su salida de plantilla.
+
+## 2026-12-08 · [informe-semanal] El cron semanal es `0 11 * * MON` y el despacho exige la expresión exacta
+
+**Qué se decide**: `wrangler.toml` declara `crons = ["0 11 * * *", "0 11 * * MON"]`; `pickJob` compara `event.cron` con esas dos cadenas y cualquier otra no corre nada (una línea de log). El chequeo S009-C9 pasa a exigir que el cron diario esté en el arreglo, no que sea el único.
+**Por qué**: en Cloudflare el día 1 es domingo (developers.cloudflare.com/workers/configuration/cron-triggers, leído el 2026-12-08); `MON` no se confunde. `controller.cron` trae la expresión que disparó el evento. S009-C9 exigía un arreglo de un solo elemento y la spec 013 manda agregar el segundo.
+**La invalidaría**: que Cloudflare cambie la numeración o el contenido de `controller.cron`.
+
+## 2026-12-08 · [datos] La migración del informe semanal es `0005_reports.sql`, con hueco en 0003
+
+**Qué se decide**: el archivo se llama como lo nombra la spec. 0004 está reservado por la spec 011; 0003 queda sin usar en esta rama.
+**Por qué**: la spec y su eval nombran 0005; renumerar abriría un cruce con la spec 011. ❓ Si 0003 nunca llega, lo decide la persona al aplicar.
+**La invalidaría**: que se adopte otra convención de numeración de migraciones.
+
+## 2026-12-08 · [despliegue] El panel va como Worker con assets y `api`, `tiendanube` y `meta` comparten `api.risvian.com`
+
+**Qué se decide**: el panel es un Worker con assets estáticos en modo SPA sobre `app.risvian.com`; los otros tres Workers se reparten `api.risvian.com` por ruta; `daily` queda sin ruta.
+**Por qué**: una sola herramienta y un solo comando (`wrangler deploy`) para las cinco piezas; las rutas de OAuth y webhooks ya son disjuntas. La documentación consultada no compara Workers con Pages (`docs/research/2026-12-08-cloudflare-workers-assets.md`).
+**La invalidaría**: que Cloudflare deje de admitir assets en el plan gratis, o que dos Workers necesiten la misma ruta.
+
+## 2026-12-08 · [despliegue] Las variables no secretas obligatorias se leen del entorno y viajan con `--var`
+
+**Qué se decide**: `SUPABASE_URL`, `META_APP_ID` y `VITE_API_URL` no se escriben en ningún archivo del repo; `scripts/deploy.sh` las exige y las pasa con `--var` (como se desplegó `risvian-daily`).
+**Por qué**: el repo es público y el chequeo de la spec 012 prohíbe valores de `.env` versionados.
+**La invalidaría**: que el repo pase a ser privado y convenga fijar las URLs en `[vars]`.
+
+## 2026-12-08 · [panel] La barra lateral queda fija y en escritorio la persona la oculta o la muestra; la elección se recuerda
+
+**Qué se decide**: la barra lateral es `position: fixed` (no se mueve con el scroll). En escritorio (más de 1024 px) tiene un botón "Ocultar menú" arriba a la derecha y, oculta, el encabezado muestra "Mostrar menú" en su lugar; el contenido ocupa todo el ancho. La elección se guarda en `localStorage` (`risvian.sidebar`) y sobrevive a recargas; sin almacenamiento disponible queda visible. Bajo 1024 px sigue el menú desplegable de siempre y la preferencia no lo afecta. Oculta del todo, sin riel de íconos. La nota "Datos de ejemplo: nada de lo que ves es real" de la barra solo aparece con el fixture.
+**Por qué**: pedido de la persona durante la spec 010 ("el menú de la izquierda debe estar fijo y se debe poder ocultar y desocultar a gusto"). Un riel de íconos agrega un tercer estado que nadie pidió; la nota de ejemplo era falsa con datos reales.
+**La invalidaría**: que se pida un estado intermedio (solo íconos) o que la preferencia tenga que viajar entre dispositivos.
+
+## 2026-12-08 · [analista-ads] Los umbrales por defecto de las reglas v1 son 10, 1, 1,5, 2, 25%, 30% y 3
+
+**Qué se decide**: `DEFAULT_THRESHOLDS` en `src/agents/ads-analyst/rules.ts`: `minSpend` 10 · `minSpendCpaMultiple` 1 · `cpaMultiple` 1,5 · `minPurchasesForBest` 2 · `lowSpendSharePct` 25 · `dropPct` 30 · `minPreviousPurchases` 3. Cada uno se cambia por `params.thresholds`.
+**Por qué**: 1,5 y 30% los fija la spec. `minSpend` 10 es el mismo mínimo de la alerta diaria (`src/delivery/daily.ts`). Los otros no los fija nadie; se eligieron para que una campaña chica o una semana con pocas compras no dispare una recomendación por ruido. ❓ Calibrarlos con datos reales de Nikita lo cierra la persona.
+**La invalidaría**: que la revisión con datos reales muestre recomendaciones que la persona descarta por ruido, o que falten las que esperaba.
+
+## 2026-12-08 · [analista-ads] Gasto sin compras exige llegar al costo de una compra de la cuenta
+
+**Qué se decide**: la regla 1 marca una campaña con 0 compras si su gasto en la ventana es mayor o igual a `max(minSpend, minSpendCpaMultiple × costo por compra de la cuenta)`. Sin compras en la cuenta, el mínimo es solo `minSpend`.
+**Por qué**: 10 en pesos no distingue una prueba chica de una fuga; haber gastado lo que cuesta una compra promedio sin vender es la señal que la persona puede leer y no depende de la moneda.
+**La invalidaría**: que la persona quiera ver toda campaña sin compras, sin importar cuánto gastó.
+
+## 2026-12-08 · [analista-ads] Gasto bajo es 25% o menos del gasto de la cuenta, y mejor costo por compra exige 2 compras y ganarle a la cuenta
+
+**Qué se decide**: la regla 3 elige, entre las campañas con al menos `minPurchasesForBest` compras, la de menor costo por compra (empate: más compras, luego id). Da hallazgo si ese costo es menor al de la cuenta y su participación en el gasto es `<= lowSpendSharePct`. Las reglas 2 y 3 exigen dos o más campañas con gasto y costo por compra de la cuenta no nulo.
+**Por qué**: la spec no define "gasto bajo"; una participación es comparable entre cuentas de cualquier tamaño. Con una sola compra el costo por compra es azar. Con una sola campaña su costo es el de la cuenta y no hay con qué comparar.
+**La invalidaría**: que la persona defina "gasto bajo" como un monto o contra el presupuesto diario.
+
+## 2026-12-08 · [analista-ads] La caída de compras usa las compras atribuidas de Meta y suma los pedidos de Tiendanube como contexto
+
+**Qué se decide**: la regla 4 compara compras atribuidas de toda la cuenta contra el período anterior de igual largo (`previousRange`). Hallazgo si el anterior tiene `>= minPreviousPurchases` y la caída es estrictamente mayor a `dropPct`. La evidencia suma pedidos cobrados de Tiendanube en las dos ventanas solo si hay algún pedido en ellas. Sujeto: `account`.
+**Por qué**: es el agente de anuncios; sus compras son las de Meta. Los pedidos de la tienda dejan ver si cayó todo o solo lo atribuido. Con 0 pedidos en las dos ventanas lo más probable es que Tiendanube no se haya leído, y un "0" sería falso.
+**La invalidaría**: que la persona quiera la caída medida sobre pedidos cobrados de la tienda.
+
+## 2026-12-08 · [analista-ads] La evidencia es `{label, value, unit, source, window}` y el texto puede usar los números de su valor escrito, su etiqueta y su ventana
+
+**Qué se decide**: `value` es el número calculado (plata y costo con 2 decimales, porcentaje con 1, veces con 2). `unit` es el código de moneda, `compras`, `pedidos`, `%` o `x`. `window` es `{from, to}`. La etiqueta nombra la campaña (`Gasto de «X»`). El texto se escribe en formato es-AR (`$ 6.000`, `17%`, `2,40 veces`, `23/11 al 29/11`) y `inventedNumbers` lo compara contra esos mismos strings. Los umbrales nunca son evidencia: no vienen de Meta ni de Tiendanube.
+**Por qué**: la misma forma que la evidencia del panel (decisión del 2026-12-08 sobre la evidencia del fixture). Poner el nombre de la campaña en la etiqueta permite nombres con números ("Black Friday 2026") sin romper "todo número del texto está en la evidencia".
+**La invalidaría**: que el panel necesite la evidencia en otra forma o el texto en otro formato numérico.
+
+## 2026-12-08 · [analista-ads] La IA redacta y prioriza todas las recomendaciones en una sola respuesta JSON que se acepta o se descarta entera
+
+**Qué se decide**: un `complete` por corrida con todos los hallazgos (ids locales `r1..rn`); respuesta `{"recomendaciones":[{id,titulo,cuerpo,prioridad}]}`. Se rechaza si no es JSON, falta o sobra un id, un cuerpo pasa 80 palabras, un número no está en la evidencia de su recomendación o las prioridades no son 1 a n. Un reintento con el motivo; después, plantilla para todas, con la prioridad en el orden de las reglas: (1) por gasto, (4), (2) por veces sobre la cuenta, (3). Sin hallazgos no se llama a la IA.
+**Por qué**: priorizar exige ver todos los hallazgos juntos. Mezclar textos de IA y de plantilla dejaría prioridades sin explicar. El orden de plantilla pone primero la plata que hoy no vuelve.
+**La invalidaría**: que con muchas campañas una sola respuesta pase el límite de tokens o falle seguido por una sola recomendación.
+
+## 2026-12-08 · [analista-ads] Las filas incompletas se descartan y se cuentan, nunca se completan
+
+**Qué se decide**: una fila de anuncios sin fecha `YYYY-MM-DD`, sin `campaignId` o con gasto o compras no numéricos, negativos o (compras) no enteros se descarta; un pedido sin `createdAt` o `status` también. `Analysis.ignored` dice cuántas, y `scripts/analyze-ads.ts` lo imprime.
+**Por qué**: completar un gasto o una compra faltante inventa un número que después aparece como evidencia. Contarlas deja ver a la persona que hubo datos rotos.
+**La invalidaría**: que un conector entregue filas parciales a propósito (por ejemplo, gasto del día en curso sin compras todavía).
+
+## 2026-12-08 · [persistencia] La recomendación guarda `subject` y la primera escritura gana
+
+**Qué se decide**: `recommendations` suma la columna `subject` (id de campaña o `account`), que la spec no lista, con `unique (brand_id, rule, window_start, subject)`. El id es `<rule>:<window_start>:<subject>`. Supabase guarda con `resolution=ignore-duplicates`; memoria no pisa una clave existente.
+**Por qué**: la clave de idempotencia de la spec nombra el sujeto, y sin columna no hay restricción única. Con `merge-duplicates` una segunda corrida devolvería a `proposed` una recomendación que la persona ya aprobó o rechazó.
+**La invalidaría**: que se quiera actualizar el texto de una recomendación todavía `proposed` en una corrida nueva de la misma ventana.
+
+## 2026-12-08 · [evals] S014-C7 prohíbe cualquier `fetch` en `src/agents/`, no solo los que no son GET
+
+**Qué se decide**: el chequeo falla con cualquier `fetch(`, `XMLHttpRequest`, `graph.facebook.com` o método `POST|PUT|PATCH|DELETE` en `src/agents/` fuera de los tests, y además corre el test que espía `globalThis.fetch` en los 8 casos.
+**Por qué**: el agente recibe los datos ya leídos y no necesita red; un `fetch` GET sería además una segunda vía de lectura de Meta fuera de los conectores. Un grep de "método distinto de GET" no ve un `fetch` cuyo método llega en una variable.
+**La invalidaría**: que un agente necesite leer algo por su cuenta; esa lectura iría a un conector.
+
+## 2026-12-08 · [analista-ads] La migración del agente es la 0006 y `scripts/analyze-ads.ts` analiza los últimos 7 días completos
+
+**Qué se decide**: el archivo se llama `0006_recommendations.sql` como pide la spec. El script lee la misma ventana que `scripts/weekly.ts` (7 días completos y los 7 previos), usa IA solo si están `ANTHROPIC_API_KEY` y `LLM_MODEL`, y con `--save` exige `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` y `BRAND_ID`, sumadas vacías a `.env.example`.
+**Por qué**: los números siguen a las specs y no al orden de merge: 0003 es de la spec 010, 0005 de la 013 y la spec 011 reserva `0004_brand_members.sql`. Sin credenciales del modelo la spec pide plantilla, no un error.
+**La invalidaría**: que la herramienta de migraciones exija números contiguos.

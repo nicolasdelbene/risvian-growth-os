@@ -52,3 +52,19 @@ Evals: S005-C6
 #### Scenario: Revisión del archivo
 - WHEN se lee la migración
 - THEN cada una de las cinco tablas tiene `brand_id`, RLS habilitada y una política por `brand_id`
+
+### Requirement: Las recomendaciones se guardan una sola vez por marca, regla, ventana y sujeto
+`saveRecommendations` SHALL guardar cada recomendación una sola vez por `(brand_id, rule, window_start, subject)` y SHALL no pisar la fila ya guardada; `supabaseRepository` SHALL enviar `on_conflict=brand_id,rule,window_start,subject` con `Prefer: resolution=ignore-duplicates`.
+Evals: S014-C6
+
+#### Scenario: Mismas recomendaciones dos veces
+- WHEN se guardan dos veces las mismas recomendaciones de una marca
+- THEN el número de filas es el mismo AND la fila guardada primero no cambia
+
+### Requirement: La migración 0006 define recommendations con brand_id y RLS
+`db/migrations/0006_recommendations.sql` SHALL crear `recommendations` con `brand_id`, las columnas de la spec 014 más `subject`, la clave única `(brand_id, rule, window_start, subject)`, `enable row level security` y una política por `brand_id`.
+Evals: S014-C8
+
+#### Scenario: Revisión del archivo
+- WHEN se lee la migración
+- THEN la tabla tiene `brand_id`, la clave única, RLS habilitada y una sola política

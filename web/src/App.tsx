@@ -75,6 +75,35 @@ export function isUnauthorized(state: Load<unknown>): boolean {
   return state.status === "error" && state.kind === "no-autorizado";
 }
 
+// ---------- barra lateral: fija, y la persona elige si se ve (se recuerda entre visitas) ----------
+
+export const SIDEBAR_KEY = "risvian.sidebar";
+type Prefs = Pick<Storage, "getItem" | "setItem">;
+
+export function readSidebarHidden(storage: Prefs | null): boolean {
+  try {
+    return storage?.getItem(SIDEBAR_KEY) === "oculto";
+  } catch {
+    return false;
+  }
+}
+
+export function saveSidebarHidden(storage: Prefs | null, hidden: boolean): void {
+  try {
+    storage?.setItem(SIDEBAR_KEY, hidden ? "oculto" : "visible");
+  } catch {
+    // Sin almacenamiento (modo privado estricto): la preferencia dura lo que la pestaña.
+  }
+}
+
+function browserPrefs(): Prefs | null {
+  try {
+    return typeof window !== "undefined" && window.localStorage ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface AppConfig {
   /** `VITE_API_URL`. Sin ella el panel usa el fixture sintético. */
   apiUrl?: string;
@@ -89,6 +118,8 @@ export interface AppConfig {
   href?: string;
   /** Saca de la barra de direcciones los parámetros de la vuelta. */
   replaceUrl?: (url: string) => void;
+  /** Dónde se recuerda si la barra lateral está oculta: `localStorage` en el navegador. */
+  prefs?: Prefs | null;
 }
 
 export type View =
@@ -130,6 +161,7 @@ export function App({ config }: { config: AppConfig }) {
   );
   const viewRef = useRef(view);
   viewRef.current = view;
+  const prefs = useMemo(() => (config.prefs === undefined ? browserPrefs() : config.prefs), [config.prefs]);
 
   // Vuelta del enlace o sesión guardada: se resuelve una sola vez al abrir. El código del enlace sirve una
   // vez, así que el guardia evita el segundo canje del doble efecto de StrictMode.
@@ -178,7 +210,7 @@ export function App({ config }: { config: AppConfig }) {
 
   switch (view.kind) {
     case "fixture":
-      return <Panel key="fixture" provider={tokenProvider} onUnauthorized={() => undefined} />;
+      return <Panel key="fixture" provider={tokenProvider} demo prefs={prefs} onUnauthorized={() => undefined} />;
     case "acceso":
       return (
         <AccesoView
@@ -194,6 +226,8 @@ export function App({ config }: { config: AppConfig }) {
         <Panel
           key="token"
           provider={tokenProvider}
+          demo={false}
+          prefs={prefs}
           onUnauthorized={() => {
             clearToken(config.storage);
             setView({ kind: "acceso", error: "rechazado" });
@@ -234,6 +268,8 @@ export function App({ config }: { config: AppConfig }) {
         <Panel
           key={`${view.brand.id}-${view.gen}`}
           provider={sessionProvider as DataProvider}
+          demo={false}
+          prefs={prefs}
           account={{
             onLogout: logoutNow,
             onSwitchBrand: view.brands.length > 1 ? () => setView({ kind: "marcas", brands: view.brands }) : undefined,
@@ -270,12 +306,24 @@ function Panel({
   onUnauthorized,
   onForbidden,
   account,
+  demo,
+  prefs,
 }: {
   provider: DataProvider;
   onUnauthorized: () => void;
   onForbidden?: () => void;
   account?: Account;
+  demo: boolean;
+  prefs: Prefs | null;
 }) {
+  const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(prefs));
+  const setHidden = useCallback(
+    (hidden: boolean) => {
+      setSidebarHidden(hidden);
+      saveSidebarHidden(prefs, hidden);
+    },
+    [prefs],
+  );
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
   const [period, setPeriod] = useState<PeriodState>({ id: "semana", range: PERIODS.semana.range });
   const [decisions, setDecisions] = useState<Decisions>({});
@@ -317,7 +365,7 @@ function Panel({
   const pendingCount = ready ? pending(ready.actions).length : null;
 
   return (
-    <div className="shell">
+    <div className="shell" data-sidebar={sidebarHidden ? "oculto" : "visible"}>
       <a className="skip-link" href="#contenido">Saltar al contenido</a>
       <Sidebar
         route={route}
@@ -327,6 +375,8 @@ function Panel({
         activeAlerts={ready ? activeAlerts(ready).length : null}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
+        onHide={() => setHidden(true)}
+        demo={demo}
         account={account}
       />
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
@@ -337,6 +387,8 @@ function Panel({
           periodLabel={periodLabel(period)}
           pendingCount={pendingCount}
           onMenu={() => setMenuOpen(true)}
+          sidebarHidden={sidebarHidden}
+          onShowSidebar={() => setHidden(false)}
         />
         <main id="contenido" className="main" tabIndex={-1}>
           <div className="container">

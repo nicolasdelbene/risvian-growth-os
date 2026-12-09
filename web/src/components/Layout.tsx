@@ -38,15 +38,8 @@ export function routeTitle(route: Route): string {
 }
 
 export function Logo() {
-  return (
-    <span className="logo">
-      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
-        <rect width="28" height="28" rx="7" className="logo-tile" />
-        <path d="M9 20V8h6.2a3.8 3.8 0 0 1 0 7.6H9m6 0l4 4.4" className="logo-glyph" />
-      </svg>
-      <span className="logo-word">risvian</span>
-    </span>
-  );
+  // Logo oficial de Risvian (brand/logo/lockup): solo blanco o negro, nunca en color.
+  return <img className="logo" src="/logo/lockup-blanco.svg" alt="Risvian" height="26" />;
 }
 
 interface NavItem {
@@ -70,6 +63,8 @@ export function Sidebar({
   activeAlerts,
   open,
   onClose,
+  onHide,
+  demo = true,
   account,
 }: {
   route: Route;
@@ -79,6 +74,10 @@ export function Sidebar({
   activeAlerts: number | null;
   open?: boolean;
   onClose?: () => void;
+  /** Oculta la barra en escritorio (la persona la vuelve a mostrar desde el encabezado). */
+  onHide?: () => void;
+  /** Datos del fixture: muestra la nota de que nada es real. */
+  demo?: boolean;
   /** Con sesión por email: cambiar de marca (si tiene más de una) y cerrar sesión. */
   account?: { onLogout: () => void; onSwitchBrand?: () => void };
 }) {
@@ -134,6 +133,11 @@ export function Sidebar({
         <a className="logo-link" href="#/prioridad" aria-label="Risvian, ir a la prioridad de la semana">
           <Logo />
         </a>
+        {onHide && (
+          <button type="button" className="icon-btn sidebar-hide" onClick={onHide} aria-label="Ocultar menú" title="Ocultar menú">
+            <Icon name="panel" size={20} />
+          </button>
+        )}
         {onClose && (
           <button type="button" className="icon-btn sidebar-close" onClick={onClose} aria-label="Cerrar menú">
             <Icon name="cerrar" size={20} />
@@ -206,7 +210,7 @@ export function Sidebar({
           <button type="button" className="account-btn" onClick={account.onLogout}>Cerrar sesión</button>
         </div>
       )}
-      <p className="sidebar-foot">Datos de ejemplo: nada de lo que ves es real.</p>
+      {demo && <p className="sidebar-foot">Datos de ejemplo: nada de lo que ves es real.</p>}
     </aside>
   );
 }
@@ -217,18 +221,28 @@ export function Topbar({
   periodLabel,
   pendingCount,
   onMenu,
+  sidebarHidden = false,
+  onShowSidebar,
 }: {
   brandName: string | null;
   section: string;
   periodLabel: string;
   pendingCount: number | null;
   onMenu: () => void;
+  /** En escritorio, la barra lateral está oculta por elección de la persona. */
+  sidebarHidden?: boolean;
+  onShowSidebar?: () => void;
 }) {
   return (
     <header className="topbar">
       <button type="button" className="icon-btn menu-btn" onClick={onMenu} aria-label="Abrir menú">
         <Icon name="menu" size={20} />
       </button>
+      {sidebarHidden && onShowSidebar && (
+        <button type="button" className="icon-btn sidebar-show" onClick={onShowSidebar} aria-label="Mostrar menú" title="Mostrar menú">
+          <Icon name="panel" size={20} />
+        </button>
+      )}
       <nav className="crumbs" aria-label="Ubicación">
         <ol>
           <li>{brandName ?? "Tienda"}</li>
