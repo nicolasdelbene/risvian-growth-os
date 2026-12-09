@@ -2,7 +2,7 @@ import type { DateRange } from "../../report/facts.ts";
 import { formatDay, formatMoney, formatNumber, formatRatio } from "../../report/facts.ts";
 import { numbersIn } from "../../report/verify.ts";
 
-/** Unidad de un dato: código de moneda para plata, `compras`, `pedidos`, `%` o `x` (veces). */
+/** Unidad de un dato: código de moneda para plata, `compras`, `pedidos`, `días`, `%` o `x` (veces). */
 export type EvidenceUnit = string;
 
 /** Un dato que justifica una recomendación. Lo arma el código; la IA no agrega ninguno. */
@@ -14,7 +14,7 @@ export interface Evidence {
   window: DateRange;
 }
 
-export const COUNT_UNITS = new Set(["compras", "pedidos"]);
+export const COUNT_UNITS = new Set(["compras", "pedidos", "días"]);
 
 /** El dato escrito como se lee en el texto: `$ 2.500`, `3`, `-50%`, `20%`, `2,10 veces`. */
 export function formatValue(e: Pick<Evidence, "value" | "unit">): string {

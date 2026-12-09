@@ -35,6 +35,9 @@ flowchart TD
   DC --> AA[ads-analyst]
   AA --> LLM
   AA -. guarda si se pide .-> BS
+  DC --> SA[store-analyst]
+  SA --> LLM
+  SA -. guarda si se pide .-> BS
   CRONW[cron lunes 11:00 UTC] --> WR
   WR --> BS
 ```
@@ -99,6 +102,24 @@ Código plano, sin framework de agentes. `analyze` calcula los hallazgos por có
 Respuesta de la IA: JSON `{"recomendaciones":[{"id","titulo","cuerpo","prioridad"}]}`, una por hallazgo. Se acepta entera o se descarta entera. Variables de `--save`: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `BRAND_ID`.
 
 Tests: `node --experimental-strip-types --test src/agents/ src/repo/`.
+
+## Agente Analista de tienda (`src/agents/store-analyst/`)
+
+Mismo patrón que el Analista de Ads, solo sobre pedidos normalizados (`id`, fecha, estado, total, moneda): `analyze` calcula los hallazgos por código, la IA solo redacta y prioriza. Nunca ejecuta nada ni llama a la red. Comparte con el Analista de Ads el contrato de evidencia, el chequeo de números (`src/agents/ads-analyst/evidence.ts`, que suma la unidad `días`), `parseReply` y el límite de 80 palabras. Umbrales por defecto y criterios: `decisions.md`.
+
+| Pieza | Ruta |
+|---|---|
+| Reglas v1 (`analyze`, `DEFAULT_THRESHOLDS`, `validOrder`; lista `followUp` de la regla 4) | `src/agents/store-analyst/rules.ts` |
+| Evidencia de Tienda (`storeEvidence`; reexporta el contrato del Analista de Ads) | `src/agents/store-analyst/evidence.ts` |
+| Prompt (`SYSTEM_PROMPT`, `buildPrompt`: hallazgos con id local `rN`, sin pedidos) | `src/agents/store-analyst/prompt.ts` |
+| Texto de plantilla por regla (`templateDraft`) | `src/agents/store-analyst/template.ts` |
+| Flujo (`analyzeStore`: IA, un reintento, plantilla; `recommendationId`) | `src/agents/store-analyst/index.ts` |
+| Casos sintéticos (entrada, hallazgos y descartes esperados) | `evals/cases/store-analyst/*.json` |
+| Corrida manual (últimos 7 días completos; solo Tiendanube; IA opcional; flag `--save`) | `scripts/analyze-store.ts` |
+
+Reglas (`rule`, sujeto siempre `store`): `pending-rate`, `ticket-drop`, `paid-orders-drop`, `stale-pending-orders`. Orden de plantilla: caída de cobrados, tasa de pendientes, pendientes viejos, ticket. La lista de pedidos a seguir (id, día, antigüedad, total) vive en `analysis.findings[].followUp`: la imprime el script, no va al prompt ni se guarda. Guarda con la misma tabla `recommendations` (`agent = 'store-analyst'`).
+
+Tests: `node --experimental-strip-types --test src/agents/store-analyst/`.
 
 ## Conexión de Meta (`workers/meta/`)
 

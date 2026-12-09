@@ -1,0 +1,133 @@
+{
+  "synthetic": true,
+  "description": "Dos pendientes con más de 3 días al 29/11 (9 y 5 días) y uno reciente; pocos pedidos para las reglas 1 a 3: solo la regla 4.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [
+      {
+        "id": "ord-s4-01",
+        "createdAt": "2026-11-17T15:00:00Z",
+        "status": "paid",
+        "total": 7000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s4-02",
+        "createdAt": "2026-11-18T15:00:00Z",
+        "status": "paid",
+        "total": 7000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s4-03",
+        "createdAt": "2026-11-20T15:00:00Z",
+        "status": "pending",
+        "total": 6500,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s4-04",
+        "createdAt": "2026-11-24T15:00:00Z",
+        "status": "pending",
+        "total": 4300,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s4-05",
+        "createdAt": "2026-11-25T15:00:00Z",
+        "status": "paid",
+        "total": 7000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s4-06",
+        "createdAt": "2026-11-26T15:00:00Z",
+        "status": "paid",
+        "total": 7000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s4-07",
+        "createdAt": "2026-11-27T15:00:00Z",
+        "status": "paid",
+        "total": 7000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s4-08",
+        "createdAt": "2026-11-28T15:00:00Z",
+        "status": "pending",
+        "total": 3000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s4-09",
+        "createdAt": "2026-11-26T15:00:00Z",
+        "status": "cancelled",
+        "total": 2000,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "orders": 0
+    },
+    "findings": [
+      {
+        "rule": "stale-pending-orders",
+        "subject": "store",
+        "subjectName": "la tienda",
+        "evidence": [
+          {
+            "label": "Pedidos pendientes para seguir",
+            "value": 2,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-20",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Monto de los pedidos pendientes para seguir",
+            "value": 10800,
+            "unit": "ARS",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-20",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Antigüedad del pedido pendiente más viejo",
+            "value": 9,
+            "unit": "días",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-20",
+              "to": "2026-11-29"
+            }
+          }
+        ],
+        "followUp": [
+          {
+            "orderId": "ord-s4-03",
+            "day": "2026-11-20",
+            "ageDays": 9,
+            "total": 6500
+          },
+          {
+            "orderId": "ord-s4-04",
+            "day": "2026-11-24",
+            "ageDays": 5,
+            "total": 4300
+          }
+        ]
+      }
+    ]
+  }
+}

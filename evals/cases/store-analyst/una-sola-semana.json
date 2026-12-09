@@ -1,0 +1,181 @@
+{
+  "synthetic": true,
+  "description": "Solo hay datos de la ventana: sin período anterior las reglas 2 y 3 no corren; dan hallazgo la 1 (40%) y la 4 (un pendiente de 6 días).",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [
+      {
+        "id": "ord-s7-01",
+        "createdAt": "2026-11-23T15:00:00Z",
+        "status": "paid",
+        "total": 11000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-02",
+        "createdAt": "2026-11-24T15:00:00Z",
+        "status": "paid",
+        "total": 11000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-03",
+        "createdAt": "2026-11-25T15:00:00Z",
+        "status": "paid",
+        "total": 11000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-04",
+        "createdAt": "2026-11-26T15:00:00Z",
+        "status": "paid",
+        "total": 11000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-05",
+        "createdAt": "2026-11-27T15:00:00Z",
+        "status": "paid",
+        "total": 11000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-06",
+        "createdAt": "2026-11-28T15:00:00Z",
+        "status": "paid",
+        "total": 11000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-07",
+        "createdAt": "2026-11-23T15:00:00Z",
+        "status": "pending",
+        "total": 5000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-08",
+        "createdAt": "2026-11-27T15:00:00Z",
+        "status": "pending",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-09",
+        "createdAt": "2026-11-28T15:00:00Z",
+        "status": "pending",
+        "total": 7000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s7-10",
+        "createdAt": "2026-11-29T15:00:00Z",
+        "status": "pending",
+        "total": 4000,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "orders": 0
+    },
+    "findings": [
+      {
+        "rule": "pending-rate",
+        "subject": "store",
+        "subjectName": "la tienda",
+        "evidence": [
+          {
+            "label": "Pedidos pendientes de pago",
+            "value": 4,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Pedidos totales",
+            "value": 10,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Pedidos pendientes sobre el total",
+            "value": 40,
+            "unit": "%",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Monto de los pedidos pendientes",
+            "value": 22000,
+            "unit": "ARS",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          }
+        ]
+      },
+      {
+        "rule": "stale-pending-orders",
+        "subject": "store",
+        "subjectName": "la tienda",
+        "evidence": [
+          {
+            "label": "Pedidos pendientes para seguir",
+            "value": 1,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Monto de los pedidos pendientes para seguir",
+            "value": 5000,
+            "unit": "ARS",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Antigüedad del pedido pendiente más viejo",
+            "value": 6,
+            "unit": "días",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          }
+        ],
+        "followUp": [
+          {
+            "orderId": "ord-s7-07",
+            "day": "2026-11-23",
+            "ageDays": 6,
+            "total": 5000
+          }
+        ]
+      }
+    ]
+  }
+}

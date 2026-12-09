@@ -39,12 +39,12 @@ export interface AdsAnalysis {
 /** Clave de idempotencia: (marca, regla, inicio de ventana, sujeto). La marca la pone el repositorio. */
 export const recommendationId = (rule: RuleId, windowStart: string, subject: string) => `${rule}:${windowStart}:${subject}`;
 
-interface LlmDraft extends Draft {
+export interface LlmDraft extends Draft {
   priority: number;
 }
 
 /** Lee y valida la respuesta de la IA. Devuelve los textos por índice de hallazgo, o los problemas. */
-export function parseReply(reply: string, findings: Finding[]): { drafts: LlmDraft[] } | { problems: string[] } {
+export function parseReply(reply: string, findings: Pick<Finding, "evidence">[]): { drafts: LlmDraft[] } | { problems: string[] } {
   const start = reply.indexOf("{");
   const end = reply.lastIndexOf("}");
   let data: unknown;

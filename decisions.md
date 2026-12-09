@@ -499,3 +499,51 @@
 **Qué se decide**: si el borrado en `brand_credentials` falla, `store-redact` responde 500 sin detalle; un borrado de una tienda que no está responde 200.
 **Por qué**: con 200 Tiendanube no reintentaría y el token quedaría guardado tras un pedido de borrado; el 200 idempotente hace que el orden de llegada de los eventos no importe.
 **La invalidaría**: que Tiendanube trate un 5xx como baja definitiva del webhook.
+
+## 2026-12-09 · [analista-tienda] Los umbrales por defecto de las reglas v1 son 25%, 10, 15%, 30%, 5 y 3 días
+
+**Qué se decide**: `DEFAULT_THRESHOLDS` en `src/agents/store-analyst/rules.ts`: `pendingRatePct` 25 · `minOrdersForRate` 10 · `ticketDropPct` 15 · `paidDropPct` 30 · `minPaidOrders` 5 · `staleDays` 3. Cada uno se cambia por `params.thresholds`. Todas las comparaciones son estrictas (`>`), menos los mínimos (`>=`).
+**Por qué**: 15% y 30% los fija la spec. El resto no lo fija nadie: 25% de pendientes es una cuarta parte de los pedidos sin cobrar, más de lo que explican las transferencias que tardan un día; 10 pedidos y 5 cobrados evitan que una semana chica dispare por azar (con 3 pedidos, uno pendiente ya es 33%); 3 días cubre el plazo habitual de una transferencia o un pago en efectivo antes de que el pedido deje de ser "en curso". ❓ Calibrarlos con datos reales de Nikita lo cierra la persona.
+**La invalidaría**: que la revisión con datos reales muestre recomendaciones que la persona descarta por ruido, o que falten las que esperaba.
+
+## 2026-12-09 · [analista-tienda] "Pendiente" es el estado `pending` del normalizador y la tasa se mide sobre todos los pedidos válidos de la ventana
+
+**Qué se decide**: la regla 1 divide los pedidos `pending` de la ventana por todos sus pedidos válidos, cancelados incluidos. Los estados son los de `src/connectors/tiendanube.ts`: `cancelled` si el pedido o el pago se anuló, `paid` si el pago está cobrado, `pending` en cualquier otro caso.
+**Por qué**: la spec dice "sobre el total de la ventana"; un cancelado también es un pedido que no se cobró, y sacarlo inflaría la tasa sin que la persona lo vea en la evidencia, que muestra los dos conteos.
+**La invalidaría**: que la persona quiera excluir los cancelados, o que el normalizador distinga pagos rechazados de pagos en espera.
+
+## 2026-12-09 · [analista-tienda] La antigüedad se mide al último día de la ventana y la lista de pedidos a seguir no es evidencia
+
+**Qué se decide**: un pedido `pending` entra en la regla 4 si `último día de la ventana − día del pedido > staleDays`, entre todos los pedidos recibidos (el script lee la ventana y la anterior). La evidencia es agregada: cantidad, monto y antigüedad del más viejo, con ventana desde el día del más viejo hasta el cierre. La lista (`followUp`: id, día, antigüedad, total, del más viejo al más nuevo) va en el hallazgo, la imprime `scripts/analyze-store.ts` y no va al prompt ni a `recommendations`. Sujeto `store`: una recomendación por ventana.
+**Por qué**: medir contra la ventana y no contra el reloj hace la regla determinística y testeable. Los ids de pedido son datos crudos de la API: si fueran evidencia entrarían al prompt (criterio 5) y sus dígitos romperían el chequeo de números del texto. Sin nombre, email ni teléfono del comprador no hay datos personales.
+**La invalidaría**: que el panel necesite mostrar la lista guardada; entonces `recommendations` necesita una columna propia para ella.
+
+## 2026-12-09 · [analista-tienda] Ticket y caída de cobrados exigen 5 cobrados; el ticket los exige en los dos períodos
+
+**Qué se decide**: la regla 2 corre solo con `>= minPaidOrders` cobrados en la ventana y en el período anterior; la regla 3, con `>= minPaidOrders` cobrados en el período anterior (la ventana puede tener 0, que es una caída de 100%). Sin período anterior, ninguna de las dos corre. Ticket con 2 decimales, variaciones y tasa con 1.
+**Por qué**: el promedio de 1 o 2 pedidos es el precio de un producto, no un ticket; una ventana sin cobrados ya la cubre la regla 3. Sin período anterior no hay contra qué comparar y un 0 inventado dispararía las dos.
+**La invalidaría**: que la persona quiera la caída del ticket aun con pocos pedidos.
+
+## 2026-12-09 · [analista-tienda] El analista de tienda reutiliza la evidencia, `parseReply` y el límite de palabras del Analista de Ads
+
+**Qué se decide**: `src/agents/store-analyst/evidence.ts` reexporta el contrato y el formato de `src/agents/ads-analyst/evidence.ts`, que suma la unidad `días` a las de conteo; `analyzeStore` usa `parseReply` del Analista de Ads, cuya firma pasa a pedir solo `evidence` de cada hallazgo; `MAX_BODY_WORDS` se reexporta. Plantilla, prompt y reglas son propios. Toda la evidencia lleva `source: "tiendanube"`.
+**Por qué**: la spec pide reutilizar el contrato de recomendaciones; dos copias del chequeo de números terminarían aceptando textos distintos en cada agente. El cambio en el Analista de Ads no altera su comportamiento: ninguna de sus reglas usa `días`.
+**La invalidaría**: que un tercer agente necesite otra forma de evidencia; entonces el contrato se muda a un módulo común de `src/agents/`.
+
+## 2026-12-09 · [analista-tienda] La plantilla prioriza caída de cobrados, tasa de pendientes, pendientes viejos y ticket
+
+**Qué se decide**: el orden de los hallazgos, que es la prioridad del texto de plantilla, es (3), (1), (4), (2).
+**Por qué**: menos ventas cobradas es la pérdida más grande y abarca a las demás; muchos pendientes apuntan a un medio de pago roto, que sigue perdiendo pedidos; los pendientes viejos son una acción concreta pero acotada a esos pedidos; el ticket es la señal más lenta.
+**La invalidaría**: que la persona, con datos reales, ordene distinto lo que hace primero.
+
+## 2026-12-09 · [analista-tienda] Un pedido sin id, estado conocido, total numérico no negativo o moneda se descarta y se cuenta
+
+**Qué se decide**: `validOrder` de `src/agents/store-analyst/rules.ts` exige `id` no vacío, `createdAt` con día `YYYY-MM-DD`, `status` en `paid|pending|cancelled`, `total` numérico finito `>= 0` y `currency` no vacía. `Analysis.ignored.orders` dice cuántos se descartaron y el script lo imprime. Es más estricto que `validOrder` del Analista de Ads, que solo usa fecha y estado.
+**Por qué**: este agente suma totales y arma una lista por id; un total faltante o un estado desconocido inventaría un número de evidencia.
+**La invalidaría**: que el conector entregue pedidos sin total a propósito (por ejemplo, borradores).
+
+## 2026-12-09 · [analista-tienda] Las reglas que necesitan visitas, productos o clientes quedan pendientes
+
+**Qué se decide**: no se implementan, por falta de datos en la base: conversión por visitas y abandono de checkout (visitas y carritos), productos sin stock o más vendidos (líneas de pedido), clientes recurrentes (datos de clientes) y la tasa de pendientes por medio de pago (el pedido normalizado no trae el medio). ❓ Cada una espera la spec que sume ese dato a la base; la abre la persona.
+**Por qué**: la spec prohíbe inventarlas sobre datos que no hay.
+**La invalidaría**: que un conector sume esos datos a los tipos normalizados.
