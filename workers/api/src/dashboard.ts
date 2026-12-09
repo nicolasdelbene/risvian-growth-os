@@ -198,6 +198,11 @@ export function noticesFor(records: AlertRecord[], r: DateRange): NoticeItem[] {
 
 const example = <T extends object>(xs: T[]) => xs.map((x) => ({ ...x, source: "example" as const }));
 
+/** Spec 020: los dos agentes con implementación. Los demás que el contenido marca activos van como "proximamente". */
+export const REAL_AGENTS: readonly string[] = ["analista-ads", "analista-tienda"];
+const agentsForApi = () =>
+  example(agents).map((a) => (a.status === "activo" && !REAL_AGENTS.includes(a.id) ? { ...a, status: "proximamente" as const } : a));
+
 export async function buildDashboard(repo: ApiRepository, brandId: string, range: DateRange): Promise<DashboardData | null> {
   const brand = await repo.getBrand(brandId);
   if (!brand) return null;
@@ -222,7 +227,7 @@ export async function buildDashboard(repo: ApiRepository, brandId: string, range
     alerts: alertsFor(adDays, range),
     notices: noticesFor(alertRecords, range),
     modules: example(modules),
-    agents: example(agents),
+    agents: agentsForApi(),
     actions: example(actions),
     priority: { ...priority, source: "example" },
     reports: example(reports),

@@ -1,4 +1,5 @@
-// Worker del API de la marca: `GET /api/dashboard?from=&to=[&brand=]`, `GET /api/me`, `GET /health` y el
+// Worker del API de la marca: `GET /api/dashboard?from=&to=[&brand=]`, `GET /api/me`, `GET /health`, las
+// recomendaciones de los agentes (`GET /api/recommendations`, `POST /api/recommendations/:id`, spec 020) y el
 // ingreso por enlace al email (`POST /auth/link`, `/auth/session`, `/auth/refresh`, `/auth/logout`).
 // Funciones puras sobre Request/Response; acceso, repositorio, Supabase Auth, fetch y reloj se inyectan.
 import {
@@ -15,6 +16,7 @@ import {
 } from "./auth.ts";
 import { buildDashboard, isValidRange } from "./dashboard.ts";
 import { supabaseAuthGateway, type AuthGateway, type Session } from "./gotrue.ts";
+import { currentRecommendations, isDecision, isStatus, parseRecommendationId } from "./recommendations.ts";
 import { brandNames, supabaseAccessStore, supabaseApiRepository, supabaseMemberStore, type ApiRepository } from "./repo.ts";
 
 /** Lo que hace falta para el ingreso por email (spec 011). Sin esto, solo funciona el token por marca. */
@@ -158,9 +160,14 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (!deps.login) return json(404, { error: "no encontrado" }, cors);
     return handleAuth(req, url.pathname, deps.login, cors);
   }
-  if (req.method !== "GET") return json(405, { error: "método no permitido" }, cors);
-  if (url.pathname === "/health") return json(200, { ok: true }, cors);
-  if (url.pathname !== "/api/dashboard" && url.pathname !== "/api/me") return json(404, { error: "no encontrado" }, cors);
+  const recPath = /^\/api\/recommendations(?:\/([^/]+))?$/.exec(url.pathname);
+  if (recPath) {
+    if (req.method !== (recPath[1] === undefined ? "GET" : "POST")) return json(405, { error: "método no permitido" }, cors);
+  } else {
+    if (req.method !== "GET") return json(405, { error: "método no permitido" }, cors);
+    if (url.pathname === "/health") return json(200, { ok: true }, cors);
+    if (url.pathname !== "/api/dashboard" && url.pathname !== "/api/me") return json(404, { error: "no encontrado" }, cors);
+  }
 
   let who: Who | null;
   try {
@@ -187,6 +194,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     }
   }
 
+  // La marca sale siempre del acceso: del token, o de `brand_members` para la persona (`brand` solo elige entre las suyas).
   let brandId: string;
   if (who.kind === "token") {
     brandId = who.brandId; // 010: la marca sale del token y se ignora cualquier marca pedida.
@@ -201,6 +209,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     brandId = r.brandId;
   }
 
+  if (recPath) return recommendations(req, url, recPath[1], brandId, deps, cors);
+
   const range = { from: url.searchParams.get("from") ?? "", to: url.searchParams.get("to") ?? "" };
   if (!isValidRange(range)) return json(400, { error: "período inválido" }, cors);
 
@@ -209,6 +219,43 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return data ? json(200, data, cors) : json(404, { error: "marca no encontrada" }, cors);
   } catch {
     return json(502, { error: "no pudimos leer los datos" }, cors);
+  }
+}
+
+/**
+ * Spec 020. `GET`: las vigentes de la marca del acceso, `?status=` opcional. `POST /:id` con
+ * `{status: "approved"|"rejected"}`: solo desde `proposed` (si no, 409); un id de otra marca es 404.
+ * Solo cambia el estado guardado: no llama a Meta ni a Tiendanube.
+ */
+async function recommendations(
+  req: Request,
+  url: URL,
+  segment: string | undefined,
+  brandId: string,
+  deps: Deps,
+  cors: Record<string, string>,
+): Promise<Response> {
+  if (segment === undefined) {
+    const status = url.searchParams.get("status");
+    if (status !== null && !isStatus(status)) return json(400, { error: "estado inválido" }, cors);
+    try {
+      const recs = currentRecommendations(await deps.repo.listRecommendations(brandId), status ?? undefined);
+      return json(200, { recommendations: recs }, cors);
+    } catch {
+      return json(502, { error: "no pudimos leer las recomendaciones" }, cors);
+    }
+  }
+  const id = parseRecommendationId(segment);
+  if (!id) return json(404, { error: "recomendación no encontrada" }, cors);
+  const body = await readBody(req);
+  if (!body || !isDecision(body.status)) return json(400, { error: "pedido inválido" }, cors);
+  try {
+    const r = await deps.repo.decideRecommendation(brandId, id, body.status);
+    if (r.result === "not-found") return json(404, { error: "recomendación no encontrada" }, cors);
+    if (r.result === "conflict") return json(409, { error: "la recomendación ya no está propuesta", recommendation: r.record }, cors);
+    return json(200, { recommendation: r.record }, cors);
+  } catch {
+    return json(502, { error: "no pudimos guardar la decisión" }, cors);
   }
 }
 

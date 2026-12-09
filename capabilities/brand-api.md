@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-  P[panel] --> W[Worker GET /api/dashboard y /api/me]
+  P[panel] --> W[Worker GET /api/dashboard, /api/me y /api/recommendations, POST /api/recommendations/:id]
   W --> C{origen permitido?}
   C -- no --> NC[sin Access-Control-Allow-Origin]
   W --> F{forma de JWT?}
@@ -10,14 +10,20 @@ flowchart TD
   J -- inválido --> E401[401 sin leer datos]
   J -- válido --> RB[resolveBrand en brand_members]
   RB -- marca ajena --> E403[403 sin leer datos]
-  RB --> D[buildDashboard de esa marca]
+  RB --> MB[marca del acceso]
   F -- no --> A{token de marca válido?}
   A -- no --> E401
   A -- sí --> H[hash SHA-256 en brand_access]
-  H --> D
+  H --> MB
+  MB --> D[buildDashboard de esa marca]
   D --> M[métricas y regla de alertas del núcleo]
   D --> X[contenido de ejemplo marcado source example]
   D --> R[DashboardData]
+  MB --> RL[recomendaciones vigentes de esa marca]
+  MB --> DEC{id de esa marca y proposed?}
+  DEC -- no es de la marca --> E404[404]
+  DEC -- ya decidida --> E409[409 con el estado actual]
+  DEC -- sí --> UP[approved o rejected, sin llamar a Meta ni a Tiendanube]
 ```
 
 ## Purpose
@@ -116,3 +122,39 @@ Evals: S011-C8
 #### Scenario: Token de la marca A con login configurado
 - WHEN llega el token de la marca A con `?brand=<B>`
 - THEN la respuesta es 200 con la marca A
+
+### Requirement: Lista las recomendaciones vigentes de la marca del acceso
+`GET /api/recommendations` SHALL devolver solo las recomendaciones de la marca del acceso (token de la marca, o sesión con una marca propia), solo las de la ventana más reciente de cada agente, ordenadas por prioridad, agente e id, filtradas por `?status=` si viene; SHALL responder 401 sin acceso, 403 con una marca ajena y 400 con un estado desconocido.
+Evals: S020-C3
+
+#### Scenario: Dos marcas
+- WHEN la marca A pide sus recomendaciones con `?brand=<B>`
+- THEN la respuesta trae solo las de A AND ninguna de B
+
+#### Scenario: Sin acceso
+- WHEN el pedido llega sin token o con uno desconocido
+- THEN la respuesta es 401
+
+### Requirement: Aprobar o rechazar solo cambia el estado desde proposed
+`POST /api/recommendations/:id` con `{status: "approved"|"rejected"}` SHALL pasar la recomendación de `proposed` al estado pedido, SHALL responder 409 con el estado actual a cualquier otra transición, 404 a un id de otra marca y 400 a otro cuerpo, y SHALL no hacer ninguna llamada a Meta ni a Tiendanube.
+Evals: S020-C4
+
+#### Scenario: Segunda decisión
+- WHEN se rechaza una recomendación ya aprobada
+- THEN la respuesta es 409 AND sigue `approved`
+
+#### Scenario: Id de otra marca
+- WHEN la marca A decide sobre un id de la marca B
+- THEN la respuesta es 404 AND la de B sigue `proposed`
+
+#### Scenario: Solo la base
+- WHEN se decide con el repositorio de Supabase y un fetch falso
+- THEN todas las llamadas van a `/rest/v1/` de la base AND el `PATCH` filtra por la marca y por `status=eq.proposed`
+
+### Requirement: Solo los agentes con implementación figuran activos
+`buildDashboard` SHALL devolver con `status: "activo"` solo a `analista-ads` y `analista-tienda`, SHALL marcar `proximamente` a los demás agentes activos del contenido y SHALL dejar al Creativo "despues-del-curso".
+Evals: S020-C3
+
+#### Scenario: Panel de una marca
+- WHEN se arma el panel de una marca
+- THEN los agentes activos son solo el Analista de Ads y el Analista de tienda AND el Estratega figura `proximamente`

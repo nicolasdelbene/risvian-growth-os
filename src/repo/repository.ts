@@ -26,6 +26,11 @@ export interface RecommendationRecord {
   createdAt: string;
 }
 
+export type DecideResult =
+  | { result: "ok"; record: RecommendationRecord }
+  | { result: "conflict"; record: RecommendationRecord }
+  | { result: "not-found" };
+
 export interface AlertRecord {
   id: string;
   kind: string;
@@ -70,6 +75,11 @@ export interface Repository {
   /** Idempotente por (brand_id, rule, window_start, subject): la primera escritura gana y conserva su estado. */
   saveRecommendations(brandId: string, recs: RecommendationRecord[]): Promise<void>;
   listRecommendations(brandId: string): Promise<RecommendationRecord[]>;
+  /**
+   * Decisión de una persona: pasa la recomendación `id` de la marca de `proposed` a `approved` o `rejected`.
+   * `not-found` si no es de esa marca; `conflict` si ya no está `proposed` (no la toca). No ejecuta nada afuera.
+   */
+  decideRecommendation(brandId: string, id: string, status: "approved" | "rejected"): Promise<DecideResult>;
   /** Upsert por (brand, weekStart): guardar dos veces la misma semana deja una fila. */
   saveReport(brandId: string, report: ReportRecord): Promise<void>;
   listReports(brandId: string): Promise<ReportRecord[]>;

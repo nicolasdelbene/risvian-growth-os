@@ -33,7 +33,12 @@ export const STATUS_LABEL: Record<ActionStatus, string> = {
   midiendo: "Midiendo",
 };
 
-/** Contador de la bandeja: solo con acciones reales. En modo API las acciones son de ejemplo y no se cuentan. */
-export function pendingBadge(demo: boolean, actions: ActionItem[]): number | null {
-  return demo ? pending(actions).length : null;
+/**
+ * Contador "Aprobar N": solo con pendientes reales. En el fixture, las acciones propuestas; en modo API las
+ * acciones son de ejemplo y no se cuentan: cuenta las recomendaciones reales `proposed` (spec 020), o nada
+ * mientras no llegaron.
+ */
+export function pendingBadge(demo: boolean, actions: ActionItem[], real: { status: string }[] | null = null): number | null {
+  if (demo) return pending(actions).length;
+  return real ? real.filter((r) => r.status === "proposed" || r.status === "propuesto").length : null;
 }

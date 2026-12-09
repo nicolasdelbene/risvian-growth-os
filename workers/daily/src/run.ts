@@ -10,6 +10,8 @@ import { isAuthError } from "../../../src/connectors/http.ts";
 import type { ActiveBrand, BrandDirectory, Source } from "./directory.ts";
 import { loadBrandCredentials } from "./credentials.ts";
 import { buildNotifiers, reconnectText, type ChannelEnv } from "./notify.ts";
+import { runAgents, type AgentKey, type AgentOutcome, type Analysts } from "./agents.ts";
+import type { LlmClient } from "../../../src/llm/client.ts";
 
 export const ALERT_KIND = "spend-without-purchases";
 const DETECT = { minSpend: 10, windowDays: 7 };
@@ -25,6 +27,12 @@ export interface RunDeps {
   now?: () => Date;
   log?: (line: string) => void;
   days?: number;
+  /** Redacción de los agentes (spec 020). Sin cliente, plantilla. */
+  llm?: LlmClient | null;
+  /** Secretos extra que nunca van a un log (por ejemplo `ANTHROPIC_API_KEY`). */
+  secrets?: string[];
+  /** Solo para tests: reemplaza a los analistas. */
+  analysts?: Analysts;
 }
 
 export type Outcome = "enviado" | "ya-enviado" | "sin-texto" | "omitido";
@@ -35,8 +43,12 @@ export interface BrandResult {
   needsReconnect: Source[];
   reconnectNotice: Outcome;
   alert: Outcome;
+  /** Recomendaciones guardadas por agente, `omitido` o `error` (spec 020). */
+  agents: Record<AgentKey, AgentOutcome>;
   error?: string;
 }
+
+const NO_AGENTS: Record<AgentKey, AgentOutcome> = { ads: "omitido", store: "omitido" };
 
 const outcome = (r: DeliverResult): Outcome => (r.sent ? "enviado" : r.skipped === "ya-enviado" ? "ya-enviado" : "sin-texto");
 
@@ -51,7 +63,7 @@ export function redact(text: string, secrets: string[]): string {
 export async function runAllBrands(deps: RunDeps): Promise<BrandResult[]> {
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? (() => {});
-  const secrets = [deps.key, deps.channels.TELEGRAM_BOT_TOKEN ?? "", deps.channels.RESEND_API_KEY ?? ""];
+  const secrets = [deps.key, deps.channels.TELEGRAM_BOT_TOKEN ?? "", deps.channels.RESEND_API_KEY ?? "", ...(deps.secrets ?? [])];
   const results: BrandResult[] = [];
   for (const brand of await deps.directory.listActiveBrands()) {
     const brandSecrets = [...secrets, brand.notify.telegram?.chatId ?? "", brand.notify.email?.to ?? ""];
@@ -59,13 +71,14 @@ export async function runAllBrands(deps: RunDeps): Promise<BrandResult[]> {
     try {
       r = await runBrand(brand, deps, now, brandSecrets);
     } catch (e) {
-      r = { brandId: brand.brandId, sync: "error", needsReconnect: [], reconnectNotice: "omitido", alert: "omitido", error: (e as Error).message };
+      r = { brandId: brand.brandId, sync: "error", needsReconnect: [], reconnectNotice: "omitido", alert: "omitido", agents: { ...NO_AGENTS }, error: (e as Error).message };
     }
     if (r.error) r.error = redact(r.error, brandSecrets);
     results.push(r);
     log(
       redact(
         `marca ${r.brandId}: sync ${r.sync} · reconexión ${r.needsReconnect.join("+") || "no"} (${r.reconnectNotice}) · alerta ${r.alert}` +
+          ` · agentes ads ${r.agents.ads}, tienda ${r.agents.store}` +
           (r.error ? ` · error: ${r.error}` : ""),
         brandSecrets,
       ),
@@ -77,7 +90,7 @@ export async function runAllBrands(deps: RunDeps): Promise<BrandResult[]> {
 async function runBrand(brand: ActiveBrand, deps: RunDeps, now: () => Date, secrets: string[]): Promise<BrandResult> {
   const startedAt = now();
   const today = startedAt.toISOString().slice(0, 10);
-  const r: BrandResult = { brandId: brand.brandId, sync: "error", needsReconnect: [], reconnectNotice: "omitido", alert: "omitido" };
+  const r: BrandResult = { brandId: brand.brandId, sync: "error", needsReconnect: [], reconnectNotice: "omitido", alert: "omitido", agents: { ...NO_AGENTS } };
 
   const creds = await loadBrandCredentials(deps.directory, deps.key, brand.brandId);
   if (!creds.tiendanube || !creds.meta) {
@@ -160,6 +173,25 @@ async function runBrand(brand: ActiveBrand, deps: RunDeps, now: () => Date, secr
         problems.push(`alerta: ${(e as Error).message}`);
       }
     }
+  }
+
+  // Spec 020: después del aviso, los agentes proponen sobre lo guardado. Uno que falla no frena al otro
+  // ni al aviso, que ya salió. Sin lectura fresca de su fuente, el agente no corre (mismo criterio que la alerta).
+  try {
+    const step = await runAgents({
+      brandId: brand.brandId,
+      repo: deps.repo,
+      today,
+      nowIso: at,
+      run: { ads: read.meta === "ok", store: read.tiendanube === "ok" },
+      llm: deps.llm,
+      analysts: deps.analysts,
+    });
+    r.agents = step.outcomes;
+    problems.push(...step.problems);
+  } catch (e) {
+    r.agents = { ads: "error", store: "error" };
+    problems.push(`agentes: ${(e as Error).message}`);
   }
 
   if (problems.length > 0) r.error = [r.error, ...problems].filter(Boolean).join("; ");

@@ -20,6 +20,14 @@ flowchart TD
   TX -- no --> FIN
   TX -- si --> SV[alerts: una fila por dia]
   SV --> DL[deliver con sent_alerts]
+  DL --> AG[agentes: ventana de 30 dias hasta ayer]
+  FIN --> AG
+  AG --> ADS{Meta leido hoy?}
+  ADS -- si --> AA[Analista de Ads, aislado]
+  AG --> STO{Tiendanube leido hoy?}
+  STO -- si --> SA[Analista de tienda, aislado]
+  AA --> REC[saveRecommendations: proposed, idempotente]
+  SA --> REC
 ```
 
 ## Purpose
@@ -102,3 +110,23 @@ Evals: S013-C7
 #### Scenario: Lunes a las 11:00 UTC
 - WHEN llegan los dos eventos del lunes, uno con cada cron
 - THEN el diario corre `runAllBrands` AND el semanal corre `runWeeklyForAllBrands` AND un cron desconocido solo deja una línea en el log
+
+### Requirement: Los dos agentes proponen después del aviso y uno que falla no frena al otro
+Para cada marca activa, después del aviso, el proceso diario SHALL correr el Analista de Ads (si Meta se leyó en la corrida) y el Analista de tienda (si Tiendanube se leyó) sobre los 30 días completos hasta el día anterior, y SHALL guardar sus recomendaciones `proposed` con `saveRecommendations`; si un agente falla, SHALL guardar las del otro, SHALL enviar el aviso igual y SHALL registrar el error sin datos sensibles.
+Evals: S020-C1
+
+#### Scenario: Las dos fuentes leídas
+- WHEN corre el proceso diario de una marca con una campaña que gasta sin comprar y pedidos pendientes viejos
+- THEN hay recomendaciones `proposed` de `ads-analyst` y de `store-analyst` con la ventana de 30 días hasta ayer AND el aviso se envió
+
+#### Scenario: El Analista de Ads falla
+- WHEN el Analista de Ads lanza un error que menciona el token de Meta
+- THEN se guardan las del Analista de tienda AND el aviso se envía AND el resultado dice `error` para Ads AND ni el resultado ni el log contienen el token
+
+### Requirement: Correr dos veces el mismo día no duplica recomendaciones
+Una segunda corrida del mismo día SHALL no agregar recomendaciones ni cambiar el estado de las ya guardadas.
+Evals: S020-C2
+
+#### Scenario: Segunda corrida con una aprobada
+- WHEN se aprueba una recomendación y el proceso diario vuelve a correr el mismo día
+- THEN la cantidad y los ids de las recomendaciones son los mismos AND la aprobada sigue `approved`

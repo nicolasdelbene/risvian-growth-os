@@ -2,6 +2,7 @@
 // El navegador solo manda el token de acceso de la marca; nunca recibe claves de la base.
 import type { DashboardData, DateRange } from "./contract.ts";
 import { fixtureProvider, type DataProvider } from "./provider.ts";
+import type { ApiRecommendation, RecDecision, RecommendationsSource } from "./recommendations.ts";
 
 export type ApiErrorKind = "sin-token" | "no-autorizado" | "sin-acceso" | "red" | "servidor" | "invalido";
 
@@ -65,6 +66,66 @@ export function createApiProvider(opts: {
       }
       if (!isDashboardData(body)) throw new ApiError("invalido", "La respuesta del servidor no tiene el formato esperado.");
       return body;
+    },
+  };
+}
+
+const REC_STATUSES = ["proposed", "approved", "rejected"];
+
+/** Chequeo de forma de una recomendación del API (spec 020). */
+export function isApiRecommendation(x: unknown): x is ApiRecommendation {
+  if (!isObj(x)) return false;
+  for (const k of ["id", "agent", "title", "body", "windowStart", "windowEnd"]) if (typeof x[k] !== "string") return false;
+  if (typeof x.status !== "string" || !REC_STATUSES.includes(x.status) || !isArr(x.evidence)) return false;
+  return x.evidence.every(
+    (e) => isObj(e) && typeof e.label === "string" && typeof e.value === "number" && typeof e.unit === "string" && isObj(e.window),
+  );
+}
+
+/**
+ * Spec 020: `GET /api/recommendations` y `POST /api/recommendations/:id`. La marca sale del acceso (token o
+ * sesión + marca elegida); aprobar o rechazar solo cambia el estado guardado. Un 409 trae el estado actual.
+ */
+export function createRecommendationsClient(opts: {
+  baseUrl: string;
+  getToken: () => string | null;
+  getBrand?: () => string | null;
+  fetch?: typeof fetch;
+}): RecommendationsSource {
+  const base = opts.baseUrl.replace(/\/+$/, "");
+  const send = opts.fetch ?? browserFetch;
+  const call = async (path: string, init: RequestInit = {}): Promise<unknown> => {
+    const token = opts.getToken();
+    if (!token) throw new ApiError("sin-token", "Falta el código de acceso.");
+    const brand = opts.getBrand?.() ?? null;
+    const url = `${base}${path}${brand ? `?brand=${encodeURIComponent(brand)}` : ""}`;
+    let res: Response;
+    try {
+      res = await send(url, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.body ? { "Content-Type": "application/json" } : {}) } });
+    } catch {
+      throw new ApiError("red", "No pudimos conectar con el servidor. Revisá tu conexión y probá de nuevo.");
+    }
+    if (res.status === 401) throw new ApiError("no-autorizado", "El código de acceso no es válido o fue revocado.");
+    if (res.status === 403) throw new ApiError("sin-acceso", "No tenés acceso a esa marca.");
+    if (!res.ok && res.status !== 409) throw new ApiError("servidor", `El servidor respondió ${res.status}.`);
+    try {
+      return await res.json();
+    } catch {
+      return null;
+    }
+  };
+  return {
+    async list() {
+      const body = await call("/api/recommendations");
+      const list = isObj(body) ? body.recommendations : null;
+      if (!isArr(list) || !list.every(isApiRecommendation)) throw new ApiError("invalido", "La respuesta del servidor no tiene el formato esperado.");
+      return list;
+    },
+    async decide(id: string, status: RecDecision) {
+      const body = await call(`/api/recommendations/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ status }) });
+      const rec = isObj(body) ? body.recommendation : null;
+      if (!isApiRecommendation(rec)) throw new ApiError("invalido", "La respuesta del servidor no tiene el formato esperado.");
+      return rec;
     },
   };
 }

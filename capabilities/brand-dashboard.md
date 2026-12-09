@@ -11,9 +11,12 @@ flowchart TD
   API -- 401 --> IN
   F --> P[DataProvider]
   API --> P
+  API --> RC[recomendaciones reales de los agentes]
   PER[filtro de período] --> P
   P --> D[DashboardData]
   D --> PR[Prioridad de la semana]
+  RC --> PR
+  PR -- Aprobar o Rechazar --> API
   D --> R[Resumen, Alertas, Historial]
   D --> M[Módulos activos y no disponibles]
   D --> AG[Agentes y su evidencia]
@@ -170,12 +173,16 @@ Evals: S018-C2
 - THEN los períodos terminan el 2027-02-15 y el 2027-02-28 AND cubren 7 y 30 días
 
 ### Requirement: Cuenta pendientes solo con acciones reales
-El panel SHALL mostrar el contador "Aprobar N" y la insignia numérica de la bandeja solo con el fixture, y SHALL no mostrarlos en modo API, donde las acciones son de ejemplo.
-Evals: S018-C3
+El contador "Aprobar N" SHALL contar con el fixture las acciones propuestas y llevar a la bandeja, y en modo API SHALL contar solo las recomendaciones reales `proposed` y llevar a la Prioridad, sin número antes de que lleguen; la insignia numérica de la bandeja SHALL mostrarse solo con el fixture.
+Evals: S018-C3, S020-C6
 
 #### Scenario: Modo API
-- WHEN el panel corre con `VITE_API_URL`
-- THEN el botón "Aprobar" y la bandeja no llevan número AND no aparece "Datos de ejemplo" fuera de las secciones rotuladas
+- WHEN el panel corre con `VITE_API_URL` y el API devuelve dos recomendaciones `proposed`, una `approved` y una `rejected`
+- THEN el botón "Aprobar" muestra 2 y lleva a `#/prioridad` AND la bandeja no lleva número
+
+#### Scenario: Fixture
+- WHEN el panel corre sin `VITE_API_URL`
+- THEN el contador cuenta las acciones propuestas como antes AND el botón lleva a `#/bandeja`
 
 ### Requirement: Lee el API con el token de la marca o, sin API, el fixture
 Con `VITE_API_URL` y sin token de marca el panel SHALL mostrar el ingreso por email, con el código de la marca a un clic; con el token guardado en `sessionStorage` SHALL pedir los datos al API y, si el API responde 401, SHALL borrarlo y volver a la pantalla del código; ante una falla de red SHALL mostrar el estado de error con reintento; sin `VITE_API_URL` SHALL usar el `fixtureProvider`.
@@ -194,12 +201,12 @@ Evals: S010-C8, S011-C7
 - THEN se ve "Mandame el enlace" AND "Entrar con el código"
 
 ### Requirement: Rotula "Ejemplo" lo que viene marcado como ejemplo
-Las pantallas SHALL mostrar el rótulo "Ejemplo" sobre el contenido marcado `source: "example"` y SHALL no mostrarlo sobre KPIs, serie, alertas ni avisos.
-Evals: S010-C5
+Las pantallas SHALL mostrar el rótulo "Ejemplo" sobre el contenido marcado `source: "example"` y SHALL no mostrarlo sobre KPIs, serie, alertas ni avisos; en modo API la Prioridad y su cola SHALL no llevarlo, porque salen de las recomendaciones reales.
+Evals: S010-C5, S020-C5
 
 #### Scenario: Panel con datos del API
-- WHEN se abren Prioridad, Informes, un módulo activo, Agentes o la Bandeja con datos del Worker
-- THEN se ve "Ejemplo" AND Resumen, Alertas e Historial no lo muestran
+- WHEN se abren Informes, un módulo activo, Agentes o la Bandeja con datos del Worker
+- THEN se ve "Ejemplo" AND Resumen, Alertas e Historial no lo muestran AND la Prioridad con recomendaciones reales tampoco
 
 ### Requirement: El bundle no lleva claves
 El build de `web/`, con y sin `VITE_API_URL`, SHALL no contener `SUPABASE_SERVICE_KEY` ni valores con forma de clave aunque la variable esté en el entorno del build.
@@ -208,3 +215,15 @@ Evals: S010-C7
 #### Scenario: Build con la clave en el entorno
 - WHEN se construye `web/` con `SUPABASE_SERVICE_KEY` definida
 - THEN ningún archivo de la salida contiene su nombre, su valor ni un patrón de clave
+
+### Requirement: La Prioridad muestra las recomendaciones reales y decide con el API
+En modo API la Prioridad SHALL mostrar como principal la primera recomendación `proposed` del orden del API, con su evidencia y su agente, y en la cola las demás con su agente y su estado; Aprobar y Rechazar SHALL llamar a `POST /api/recommendations/:id` y la pantalla SHALL mostrar el estado que devolvió el API; sin recomendaciones SHALL mostrar "Todavía no hay recomendaciones esta semana" sin contenido de ejemplo; con el fixture SHALL quedar como antes.
+Evals: S020-C5
+
+#### Scenario: Aprobar la principal
+- WHEN se aprueba la recomendación principal
+- THEN se hace un `POST` con su id y `{status: "approved"}` AND la cola la muestra "Aprobado" AND la siguiente propuesta pasa a principal
+
+#### Scenario: Sin recomendaciones
+- WHEN el API devuelve la lista vacía
+- THEN se ve "Todavía no hay recomendaciones esta semana" AND no se ve "Hacer primero" ni el rótulo "Ejemplo"

@@ -124,7 +124,8 @@ export type AgentId =
   | "evaluador"
   | "creativo";
 
-export type AgentStatus = "activo" | "despues-del-curso";
+/** `proximamente`: sin implementación todavía (spec 020; solo lo manda el API). */
+export type AgentStatus = "activo" | "proximamente" | "despues-del-curso";
 
 export interface Recommendation {
   id: string;
