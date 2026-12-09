@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { routeTitle, Sidebar, Topbar } from "./components/Layout.tsx";
 import { PeriodFilter, periodLabel, type PeriodState } from "./components/PeriodFilter.tsx";
 import type { DashboardData } from "./data/contract.ts";
-import { PERIODS } from "./data/periods.ts";
+import { argentinaToday, periodsFor, systemClock, TODAY, type Clock } from "./data/periods.ts";
 import { ApiError, chooseProvider, clearToken, createApiProvider, readToken, saveToken } from "./data/apiProvider.ts";
 import { cleanCallbackUrl, parseCallback } from "./auth/callback.ts";
 import { createAuthClient, type MyBrand } from "./auth/client.ts";
@@ -11,7 +11,7 @@ import { clearSession, loadSession, readBrand, saveBrand, touchSession, type KV 
 import { IngresandoView, IngresoView, MarcasView } from "./screens/Ingreso.tsx";
 import type { DataProvider } from "./data/provider.ts";
 import { activeAlerts } from "./lib/alerts.ts";
-import { applyDecisions, decide, pending, undo, type Decision, type Decisions } from "./lib/queue.ts";
+import { applyDecisions, decide, pendingBadge, undo, type Decision, type Decisions } from "./lib/queue.ts";
 import { parseRoute, type Route } from "./lib/routes.ts";
 import { useDashboard, type Load } from "./lib/useDashboard.ts";
 import { AccesoView, type AccessError } from "./screens/Acceso.tsx";
@@ -120,6 +120,8 @@ export interface AppConfig {
   replaceUrl?: (url: string) => void;
   /** Dónde se recuerda si la barra lateral está oculta: `localStorage` en el navegador. */
   prefs?: Prefs | null;
+  /** Reloj del modo API; por defecto, el del navegador. El fixture ignora el reloj y usa su fecha fija. */
+  clock?: Clock;
 }
 
 export type View =
@@ -162,6 +164,8 @@ export function App({ config }: { config: AppConfig }) {
   const viewRef = useRef(view);
   viewRef.current = view;
   const prefs = useMemo(() => (config.prefs === undefined ? browserPrefs() : config.prefs), [config.prefs]);
+  // Con API (token o sesión por email) los períodos siguen al día real; el fixture conserva su fecha fija.
+  const apiToday = argentinaToday(config.clock ?? systemClock);
 
   // Vuelta del enlace o sesión guardada: se resuelve una sola vez al abrir. El código del enlace sirve una
   // vez, así que el guardia evita el segundo canje del doble efecto de StrictMode.
@@ -210,7 +214,7 @@ export function App({ config }: { config: AppConfig }) {
 
   switch (view.kind) {
     case "fixture":
-      return <Panel key="fixture" provider={tokenProvider} demo prefs={prefs} onUnauthorized={() => undefined} />;
+      return <Panel key="fixture" provider={tokenProvider} demo today={TODAY} prefs={prefs} onUnauthorized={() => undefined} />;
     case "acceso":
       return (
         <AccesoView
@@ -227,6 +231,7 @@ export function App({ config }: { config: AppConfig }) {
           key="token"
           provider={tokenProvider}
           demo={false}
+          today={apiToday}
           prefs={prefs}
           onUnauthorized={() => {
             clearToken(config.storage);
@@ -269,6 +274,7 @@ export function App({ config }: { config: AppConfig }) {
           key={`${view.brand.id}-${view.gen}`}
           provider={sessionProvider as DataProvider}
           demo={false}
+          today={apiToday}
           prefs={prefs}
           account={{
             onLogout: logoutNow,
@@ -307,6 +313,7 @@ function Panel({
   onForbidden,
   account,
   demo,
+  today,
   prefs,
 }: {
   provider: DataProvider;
@@ -314,6 +321,7 @@ function Panel({
   onForbidden?: () => void;
   account?: Account;
   demo: boolean;
+  today: string;
   prefs: Prefs | null;
 }) {
   const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(prefs));
@@ -325,7 +333,7 @@ function Panel({
     [prefs],
   );
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
-  const [period, setPeriod] = useState<PeriodState>({ id: "semana", range: PERIODS.semana.range });
+  const [period, setPeriod] = useState<PeriodState>({ id: "semana", range: periodsFor(today).semana.range });
   const [decisions, setDecisions] = useState<Decisions>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const { state: loaded, retry } = useDashboard(provider, BRAND_ID, period.range);
@@ -362,7 +370,7 @@ function Panel({
     [ready],
   );
   const onUndo = useCallback((id: string) => setDecisions((prev) => undo(prev, id)), []);
-  const pendingCount = ready ? pending(ready.actions).length : null;
+  const pendingCount = ready ? pendingBadge(demo, ready.actions) : null;
 
   return (
     <div className="shell" data-sidebar={sidebarHidden ? "oculto" : "visible"}>
@@ -392,7 +400,7 @@ function Panel({
         />
         <main id="contenido" className="main" tabIndex={-1}>
           <div className="container">
-            <PeriodFilter value={period} onChange={setPeriod} />
+            <PeriodFilter value={period} onChange={setPeriod} today={today} demo={demo} />
             <Screen route={route} state={state} onRetry={retry} decisions={decisions} onDecide={onDecide} onUndo={onUndo} />
           </div>
         </main>

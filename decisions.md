@@ -482,6 +482,12 @@
 **Por qué**: mantiene el formato que lee `workers/daily` sin tocar el esquema y el vencimiento hace ida y vuelta exacto. Una columna propia habría exigido una migración que la spec deja fuera.
 **La invalidaría**: que se agregue una columna de vencimiento a `brand_credentials`, o que otra escritura de `updated_at` (como `setCredentialStatus` del proceso diario) pise el vencimiento y adelante o atrase la renovación.
 
+## 2026-12-08 · [panel] El modo API usa el día local de Argentina y el reloj se inyecta por `AppConfig.clock`
+
+**Qué se decide**: en modo API los períodos terminan en el día UTC−3 del reloj inyectado (por defecto `new Date()`); el fixture sigue con `TODAY` fijo. El contador de pendientes solo existe con el fixture. `.gitignore` ignora `/data/` y no `data/`.
+**Por qué**: las acciones del API son de ejemplo y un número sobre ellas es una cifra falsa; `data/` sin barra inicial ignoraba también `web/src/data/`.
+**La invalidaría**: que el API devuelva acciones reales, o que haya marcas fuera de UTC−3.
+
 ## 2026-12-09 · [tiendanube] El callback exige `state` firmado y los tests existentes lo llevan
 
 **Qué se decide**: `GET /oauth/tiendanube/callback` responde 400 sin `state` válido (HMAC con `TN_CLIENT_SECRET`, vence a los 10 minutos, lleva el `brand_id`). Los tests `C4`, `C5` y `C8` de `worker.test.ts` mandan un `state` válido; sus nombres y cantidad no cambian. `TokenStore.save` recibe `brandId` como tercer parámetro opcional.

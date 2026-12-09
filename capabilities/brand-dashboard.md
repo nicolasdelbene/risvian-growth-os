@@ -161,6 +161,22 @@ Evals: S008-C8
 - WHEN se listan las capturas y se lee `overflow.json`
 - THEN están las 18 capturas con su ancho AND ningún `scrollWidth` supera el ancho de la ventana
 
+### Requirement: "Esta semana" y "Este mes" siguen al día real en modo API
+Con `VITE_API_URL` el panel SHALL calcular "Esta semana" (7 días) y "Este mes" (30 días) hasta el día local de Argentina (UTC−3) que da un reloj inyectado; el fixture SHALL conservar su fecha fija.
+Evals: S018-C2
+
+#### Scenario: Dos fechas distintas
+- WHEN el reloj marca 2027-02-15 15:00 UTC y luego 2027-03-01 01:30 UTC
+- THEN los períodos terminan el 2027-02-15 y el 2027-02-28 AND cubren 7 y 30 días
+
+### Requirement: Cuenta pendientes solo con acciones reales
+El panel SHALL mostrar el contador "Aprobar N" y la insignia numérica de la bandeja solo con el fixture, y SHALL no mostrarlos en modo API, donde las acciones son de ejemplo.
+Evals: S018-C3
+
+#### Scenario: Modo API
+- WHEN el panel corre con `VITE_API_URL`
+- THEN el botón "Aprobar" y la bandeja no llevan número AND no aparece "Datos de ejemplo" fuera de las secciones rotuladas
+
 ### Requirement: Lee el API con el token de la marca o, sin API, el fixture
 Con `VITE_API_URL` y sin token de marca el panel SHALL mostrar el ingreso por email, con el código de la marca a un clic; con el token guardado en `sessionStorage` SHALL pedir los datos al API y, si el API responde 401, SHALL borrarlo y volver a la pantalla del código; ante una falla de red SHALL mostrar el estado de error con reintento; sin `VITE_API_URL` SHALL usar el `fixtureProvider`.
 Evals: S010-C8, S011-C7
