@@ -641,3 +641,29 @@ a { color: inherit; }
 .access-form .btn { justify-content: center; }
 .access-foot { font-size: 13px; color: var(--humo); }
 @media (max-width: 640px) { .access-card { padding: var(--space-3) var(--space-2); border-radius: var(--radius-card); } }
+
+/* Spec 011 · ingreso por enlace al email, selector de marca y cuenta en la barra lateral */
+.access-field-email { font-family: var(--font-body); font-size: 16px; }
+.access-field::placeholder { color: var(--humo); }
+.access-email { font-weight: 500; color: var(--tinta); overflow-wrap: anywhere; }
+.access-steps { display: grid; gap: 6px; padding-left: 20px; color: var(--humo); font-size: 15px; }
+.access-card > .btn { justify-content: center; }
+.link-btn {
+  border: 0; background: none; padding: 0; font: inherit; color: var(--tinta); cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px;
+}
+.link-btn:hover { background: var(--niebla); }
+.link-btn:focus-visible, .brand-pick:focus-visible, .account-btn:focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; }
+.brand-list { list-style: none; display: grid; gap: 8px; }
+.brand-pick {
+  width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 0 22px; border-radius: var(--radius-pill); border: var(--border) solid var(--tinta);
+  background: var(--papel); color: var(--tinta); font: inherit; font-weight: 500; cursor: pointer; text-align: left;
+}
+.brand-pick:hover { background: var(--senal); }
+.account-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 0 8px; }
+.account-btn {
+  border: 0; background: none; padding: 4px 0; font: inherit; font-size: 13px; color: var(--tinta-calida-texto); cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+}
+.account-btn:focus-visible { outline-color: var(--tinta-calida-texto); }

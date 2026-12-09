@@ -11,7 +11,10 @@ Marcar cada punto después de `scripts/deploy.sh all`. Detalle de cada paso en `
 - [ ] `https://api.risvian.com/oauth/tiendanube/callback` sin parámetros responde 400 (enlace inválido), no 404 de Cloudflare ni 500.
 - [ ] `https://api.risvian.com/oauth/tiendanube/start?brand=<uuid de la marca>` redirige al diálogo de Tiendanube; al autorizar, la marca queda con una fila `tiendanube` en `brand_credentials`.
 - [ ] `https://risvian-tiendanube.nitido-data.workers.dev/health` responde 200 (o el `workers.dev` de la cuenta).
-- [ ] `https://api.risvian.com/oauth/meta/start` redirige a Meta (requiere el punto de entrada de `meta`; ver "Abierto" en el manual).
+- [ ] `https://api.risvian.com/oauth/meta/health` responde 200 con `{"ok":true,"service":"risvian-meta"}`.
+- [ ] `https://api.risvian.com/oauth/meta/start?brand=<brand_id>` redirige a Meta.
+- [ ] Tras conectar una marca de prueba, hay una fila `source = 'meta'` en `brand_credentials` y el valor de `ciphertext` no es el token.
+- [ ] En el panel de Cloudflare, Workers, `risvian-meta`, Triggers: figura el cron `0 6 * * *`.
 - [ ] En el portal de Tiendanube y en la app de Meta están cargadas las URLs de la sección 6 del manual.
 - [ ] En el panel de Cloudflare, Workers, `risvian-daily`, Triggers: figura el cron `0 11 * * *`.
 - [ ] Después de las 11:00 UTC, el aviso del día llegó por Telegram o email, y los logs del Worker no muestran errores.

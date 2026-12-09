@@ -270,6 +270,74 @@
 **Por qué**: dos specs en paralelo; numerar por spec evita el choque de nombres.
 **La invalidaría**: que 009 no se mergee: entonces habría que renumerar antes de aplicar.
 
+## 2026-12-08 · [auth] El navegador habla solo con el Worker del API; el Worker es quien llama a Supabase Auth
+
+**Qué se decide**: pedir el enlace, canjear la vuelta, renovar y cerrar sesión son `POST /auth/link`, `/auth/session`, `/auth/refresh` y `/auth/logout` del Worker, que llama a `/auth/v1/otp`, `/token?grant_type=pkce|refresh_token` y `/logout?scope=local` con `SUPABASE_PUBLISHABLE_KEY`. El panel solo conoce `VITE_API_URL`: ni la URL del proyecto ni ninguna clave llegan al bundle. El verificador PKCE se genera y queda en el navegador; al Worker viaja solo su SHA-256. Descartado: el panel llamando a Supabase Auth con la clave publicable, porque desde el navegador no se puede decidir `create_user` según la invitación sin revelar si el email existe, y porque la URL del proyecto en el bundle choca con el chequeo `S010-C7` (`[a-z0-9]{20}\.supabase\.co`).
+**Por qué**: la regla "solo emails invitados crean usuario, con respuesta neutra" necesita leer `invites` con la clave de servicio, que vive solo en el Worker; centralizar las cuatro llamadas deja un único lugar con red hacia Supabase y tests sin red con un `AuthGateway` falso.
+**La invalidaría**: que el panel y el API pasen a compartir dominio y se prefiera una cookie `httpOnly` emitida por el Worker (spec 012), o que Supabase ofrezca un gancho propio para filtrar el `otp` por invitación.
+
+## 2026-12-08 · [auth] Invitar crea el usuario con email confirmado y la fila de `invites`; el primer ingreso la pasa a `brand_members`
+
+**Qué se decide**: `scripts/invite-user.ts <email> <brand_id> [admin|member]` hace `POST /auth/v1/admin/users` con `email_confirm: true` (un 422 es "ya existía") y guarda `invites (email, brand_id, role)` sin duplicar. `/auth/link` solo llama a Supabase si el email tiene alguna invitación, y entonces con `create_user: true`; para el resto no hay ningún pedido. El primer `GET /api/me` con JWT inserta en `brand_members` las invitaciones sin usar de su email y les pone `used_at`. Se recomienda deshabilitar el registro en Supabase Auth: con el usuario creado por la invitación, el ingreso sigue funcionando. Descartados: un disparador SQL sobre `auth.users` (no se prueba sin base) y depender solo de `create_user: true` en el primer ingreso (exige el registro habilitado, y cualquiera con la clave publicable podría crear usuarios llamando a Supabase directo).
+**Por qué**: deja el alta en manos de una persona de Risvian y funciona con el registro deshabilitado, que es la única forma de que no exista registro libre del lado de Supabase.
+**La invalidaría**: que haga falta invitar desde el panel (fuera de alcance: no hay administración de usuarios) o revocar el acceso: hoy se revoca borrando la fila de `brand_members`; la invitación usada queda y vuelve a permitir pedir enlace, pero sin marcas el panel muestra "Tu email todavía no tiene una marca asignada".
+
+## 2026-12-08 · [panel] La sesión del ingreso por email vive en `localStorage` y vence a los 7 días sin uso, del lado del navegador
+
+**Qué se decide**: `risvian.session` (access token, refresh token, vencimiento, email, último uso), `risvian.pkce` (verificador) y `risvian.brand` (marca elegida) en `localStorage`. Cada carga correcta del panel corre el plazo; al abrir, una sesión con más de 7 días sin uso se borra y se ve "Tu sesión venció". Un 401 del API dispara una sola renovación con el refresh token; si falla, se borra y vuelve al ingreso. "Cerrar sesión" borra las tres claves y pide al Worker revocar el refresh token (`scope=local`), aunque la red falle. El token por marca de 010 sigue en `sessionStorage`. Descartados: `sessionStorage` (el enlace del email suele abrirse en otra pestaña y la sesión no duraría 7 días) y una cookie `httpOnly` del Worker (necesita que panel y API compartan sitio, cosa que decide la spec 012).
+**Por qué**: es lo mínimo que cumple "7 días de inactividad" y "cerrar sesión la invalida en el navegador" sin librería y con reloj inyectado. El riesgo aceptado: un XSS en el panel podría leer la sesión; el panel no inserta HTML de terceros.
+**La invalidaría**: un XSS posible en el panel, o que se active el vencimiento por inactividad del lado de Supabase (opción de planes pagos): entonces el plazo se configura allá y el del navegador queda como respaldo.
+
+## 2026-12-08 · [panel] El selector de marca aparece solo con más de una marca y la elegida viaja en `&brand=`
+
+**Qué se decide**: tras el ingreso, `GET /api/me` devuelve `{ email, brands: [{ id, name, role }] }`. Con una marca se entra directo; con varias, la pantalla "¿Qué marca querés ver?" (o la guardada si sigue en la lista); sin ninguna, el ingreso con "Tu email todavía no tiene una marca asignada" y la sesión borrada. Cada pedido del panel lleva `&brand=<id>`. En la barra lateral, "Cambiar de marca" (con más de una) y "Cerrar sesión". Un 403 del API vuelve a leer las marcas.
+**Por qué**: el caso común es una persona, una marca; no se le muestra un paso que no necesita. `/api/me` es además el momento de pasar las invitaciones a `brand_members`.
+**La invalidaría**: personas con muchas marcas (agencias): entonces el selector necesita búsqueda y vivir dentro del panel.
+
+## 2026-12-08 · [api] Pedir el enlace responde siempre 200 con el mismo cuerpo, aunque la base o Supabase fallen
+
+**Qué se decide**: `/auth/link` con email y desafío bien formados responde `200 { ok: true, message: "Si ese email tiene acceso, te llega un enlace para entrar." }` en todos los casos; un error de la base, un 429 de Supabase o su caída se tragan. Solo un pedido mal formado da 400. ❓ Abierto: el tiempo de respuesta sí distingue (sin invitación no hay pedido a Supabase); igualarlo con `waitUntil` o una demora fija lo decide quien despliega (spec 012).
+**Por qué**: cualquier diferencia en el estado o el cuerpo revela si el email existe (criterio 4). El costo: un invitado con un límite de envíos alcanzado ve "Revisá tu correo" y no le llega nada; el texto le dice que pida otro.
+**La invalidaría**: que haga falta mostrar el límite de envíos; entonces el aviso tiene que darse también a emails no invitados.
+
+## 2026-12-08 · [api] `verifyJwt` acepta solo ES256 y RS256 del JWKS; `resolveBrand` recibe el almacén como primer argumento
+
+**Qué se decide**: el `alg` del encabezado elige solo entre ES256 y RS256; `none`, HS256 y cualquier otro se rechazan. La clave se busca por `kid` (si viene) y familia. Se exige `aud` `authenticated`, `exp` futuro y `sub`. El JWKS se cachea 10 minutos por isolate. `resolveBrand(store, userId, requestedBrand)`: la spec nombra `resolveBrand(userId, requestedBrand)`; el almacén va primero para inyectarlo en los tests. Sin marca pedida y una sola membresía, esa; con varias, 400; ajena o ninguna, 403, siempre antes de leer datos.
+**Por qué**: el secreto HS256 compartido es justo lo que la spec prohíbe que circule; Supabase lo marca "no recomendado para producción". Un JWT con forma de JWT nunca cae al camino del token por marca.
+**La invalidaría**: que el proyecto firme con el secreto heredado: entonces hay que rotar a una clave asimétrica antes de activar el ingreso (❓ lo confirma la persona).
+
+## 2026-12-08 · [acceso] El token por marca de la spec 010 queda obsoleto y sigue como acceso de respaldo
+
+**Qué se decide**: el API sigue aceptando `Authorization: Bearer <token de marca>` (sin puntos; un valor con forma de JWT va al camino de Supabase). En el panel, la pantalla de entrada es el ingreso por email y el código queda detrás de "Entrar con el código". No se emiten tokens nuevos salvo para emergencias.
+**Por qué**: la spec 011 lo pide como respaldo y marcado obsoleto; quitarlo ahora dejaría sin acceso a quien ya lo usa antes de que exista la primera invitación real.
+**Reemplaza a**: "[panel] El acceso es pegar el token de la marca; vive en `sessionStorage` y un 401 lo borra y vuelve a la pantalla de acceso" (2026-12-08), en lo que dice de ser la entrada principal.
+**La invalidaría**: que todas las marcas entren por email: entonces se borra `brand_access`, `authenticate` y la pantalla de código.
+
+## 2026-12-08 · [evals] `S008-C5` admite red también en `web/src/auth/client.ts`
+
+**Qué se decide**: el chequeo de "sin llamadas de red en `web/src`" excluye `web/src/data/apiProvider.ts` y `web/src/auth/client.ts`; el requisito de `brand-dashboard` se modifica con el mismo texto.
+**Por qué**: la spec 011 pide el cliente del ingreso en `web/src/auth/`, y ese cliente habla con el Worker. Esconder la llamada detrás de un `fetch` inyectado desde otro archivo habría pasado el chequeo sin cumplir su intención.
+**Reemplaza a**: "[evals] `S008-C5` admite red solo en `web/src/data/apiProvider.ts`" (2026-12-08).
+**La invalidaría**: un tercer archivo del front que necesite red.
+
+## 2026-12-08 · [capacidades] La spec 011 también modifica `brand-dashboard`, aunque su sección nombra solo `brand-login` y `brand-api`
+
+**Qué se decide**: el bloque `## Capability changes` de 011 trae, además, `MODIFIED` de dos requisitos de `brand-dashboard`: "Lee el API con el token de la marca o, sin API, el fixture" (ahora la entrada es el ingreso por email) y "La bandeja solo cambia estados locales…" (el segundo archivo con red).
+**Por qué**: un requisito dice lo que el código hace hoy; sin esos cambios, `capabilities/brand-dashboard.md` afirmaría que con API y sin token se ve la pantalla del código.
+**La invalidaría**: nada previsible.
+
+## 2026-12-08 · [base] `brand_members.role` e `invites.role` admiten `admin` y `member`, sin permisos distintos todavía
+
+**Qué se decide**: la columna existe con `check (role in ('admin', 'member'))` y valor por defecto `member`; el API la devuelve en `/api/me` y no la usa para autorizar.
+**Por qué**: la spec pide la columna y deja los roles finos fuera de alcance; dos valores alcanzan para distinguir quién puede invitar cuando exista esa función.
+**La invalidaría**: la spec que introduzca permisos por rol.
+
+## 2026-12-08 · [base] La migración de personas e invitaciones es la 0004 y referencia `auth.users`
+
+**Qué se decide**: `db/migrations/0004_brand_members.sql`. `brand_members.user_id` referencia `auth.users(id)` con borrado en cascada; las dos tablas tienen RLS y una política de lectura de las filas propias (`auth.uid()` y el email del JWT), sin políticas de escritura: escribe solo el Worker con la clave de servicio.
+**Por qué**: la 0003 es `brand_access`. Las políticas de 0001 leen un claim `brand_id` que los JWT de Supabase Auth no traen; por eso el Worker sigue leyendo los datos con la clave de servicio y la autorización por marca la hace `resolveBrand`.
+**La invalidaría**: que el panel lea la base directo con el JWT de la persona: entonces las políticas de 0001 tienen que pasar a `exists (select 1 from brand_members …)`.
+
 ## 2026-12-08 · [conectores] Un solo módulo de cifrado de credenciales; el descifrado reconoce los dos formatos guardados
 
 **Qué se decide**: `src/crypto/credentials.ts` es la única implementación de AES-256-GCM. Cifra en `base64(iv || cifrado)` por defecto y en `<iv>.<cifrado>` si se pide `"dotted"` (Meta lo pide, para no cambiar lo guardado). Descifra los dos. La clave llega por parámetro; `CRED_ENC_KEY`, `TOKEN_ENC_KEY` y `TOKEN_KEY` siguen separadas.
@@ -407,6 +475,12 @@
 **Qué se decide**: el archivo se llama `0006_recommendations.sql` como pide la spec. El script lee la misma ventana que `scripts/weekly.ts` (7 días completos y los 7 previos), usa IA solo si están `ANTHROPIC_API_KEY` y `LLM_MODEL`, y con `--save` exige `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` y `BRAND_ID`, sumadas vacías a `.env.example`.
 **Por qué**: los números siguen a las specs y no al orden de merge: 0003 es de la spec 010, 0005 de la 013 y la spec 011 reserva `0004_brand_members.sql`. Sin credenciales del modelo la spec pide plantilla, no un error.
 **La invalidaría**: que la herramienta de migraciones exija números contiguos.
+
+## 2026-12-08 · [meta-connection] El vencimiento del token de Meta se guarda en `updated_at` como vencimiento menos 60 días
+
+**Qué se decide**: `brand_credentials` no tiene columna de vencimiento y la spec 016 no agrega migración. `supabaseTokenStore` escribe `updated_at = vencimiento - 60 días` y lee `vencimiento = updated_at + 60 días`. El `?brand=` del botón es el `brand_id` (uuid). La fila nueva nace con `store_or_account_id` vacío; una existente lo conserva.
+**Por qué**: mantiene el formato que lee `workers/daily` sin tocar el esquema y el vencimiento hace ida y vuelta exacto. Una columna propia habría exigido una migración que la spec deja fuera.
+**La invalidaría**: que se agregue una columna de vencimiento a `brand_credentials`, o que otra escritura de `updated_at` (como `setCredentialStatus` del proceso diario) pise el vencimiento y adelante o atrase la renovación.
 
 ## 2026-12-09 · [tiendanube] El callback exige `state` firmado y los tests existentes lo llevan
 
