@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { DateRange, PeriodId } from "../data/contract.ts";
-import { FIRST_SELECTABLE, isValidRange, PERIODS, TODAY } from "../data/periods.ts";
+import { addDays, FIRST_SELECTABLE, isValidRange, PERIODS, periodsFor, TODAY } from "../data/periods.ts";
 import { formatWindow } from "../lib/format.ts";
 import { Icon } from "./Icons.tsx";
 
@@ -13,10 +13,23 @@ export function periodLabel(p: PeriodState): string {
   return p.id === "elegido" ? formatWindow(p.range.from, p.range.to) : PERIODS[p.id].label;
 }
 
-export function PeriodFilter({ value, onChange }: { value: PeriodState; onChange: (p: PeriodState) => void }) {
+/** `today` y `demo` vienen de afuera: el fixture usa su fecha fija; el modo API, el día real. */
+export function PeriodFilter({
+  value,
+  onChange,
+  today = TODAY,
+  demo = true,
+}: {
+  value: PeriodState;
+  onChange: (p: PeriodState) => void;
+  today?: string;
+  demo?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DateRange>(value.range);
-  const valid = isValidRange(draft);
+  const periods = periodsFor(today);
+  const first = demo ? FIRST_SELECTABLE : addDays(today, -89);
+  const valid = isValidRange(draft, today, first);
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -40,10 +53,10 @@ export function PeriodFilter({ value, onChange }: { value: PeriodState; onChange
             aria-pressed={value.id === id}
             onClick={() => {
               setOpen(false);
-              onChange({ id, range: PERIODS[id].range });
+              onChange({ id, range: periods[id].range });
             }}
           >
-            {PERIODS[id].label}
+            {periods[id].label}
           </button>
         ))}
         <button
@@ -68,8 +81,8 @@ export function PeriodFilter({ value, onChange }: { value: PeriodState; onChange
             <span className="label">Desde</span>
             <input
               type="date"
-              min={FIRST_SELECTABLE}
-              max={TODAY}
+              min={first}
+              max={today}
               value={draft.from}
               onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))}
               required
@@ -79,14 +92,14 @@ export function PeriodFilter({ value, onChange }: { value: PeriodState; onChange
             <span className="label">Hasta</span>
             <input
               type="date"
-              min={FIRST_SELECTABLE}
-              max={TODAY}
+              min={first}
+              max={today}
               value={draft.to}
               onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))}
               required
             />
           </label>
-          <p className="picker-hint">Hay datos de ejemplo de los últimos 90 días.</p>
+          <p className="picker-hint">{demo ? "Hay datos de ejemplo de los últimos 90 días." : "Podés elegir hasta 90 días hacia atrás."}</p>
           {!valid && <p className="picker-error" role="alert">Elegí un rango dentro de los últimos 90 días, con el inicio antes del fin.</p>}
           <div className="picker-actions">
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(false)}>

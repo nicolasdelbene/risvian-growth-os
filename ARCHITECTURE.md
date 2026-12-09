@@ -224,7 +224,7 @@ Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `D
 
 Barra lateral fija; en escritorio la persona la oculta o la muestra y la elección queda en `localStorage` (`risvian.sidebar`); bajo 1024 px es un menú desplegable.
 
-Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas.
+Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas. Con el fixture los períodos terminan en `TODAY` (2026-12-08); con el API terminan en el día local de Argentina que da el reloj inyectado (`AppConfig.clock`, por defecto el del navegador). El contador "Aprobar N" y la insignia de la bandeja existen solo con el fixture (`pendingBadge` en `web/src/lib/queue.ts`).
 
 La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. Los únicos archivos de `web/src` que hacen llamadas de red son `web/src/data/apiProvider.ts` y `web/src/auth/client.ts`, y los dos hablan solo con el Worker.
 
@@ -241,7 +241,7 @@ La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memori
 | Capturas del modo API (acceso, rechazo, datos sintéticos del servidor local) | `docs/screens/api-*.png`, `docs/screens/overflow-api.json`, `web/scripts/capture-api.mjs` |
 | Serie sintética y agregados por rango (el papel de la API) | `web/src/data/series.ts` |
 | Contenido sintético de módulos, agentes, acciones e informes | `web/src/data/content.ts` |
-| Períodos del filtro | `web/src/data/periods.ts` |
+| Períodos del filtro, reloj inyectado (`argentinaToday`, `periodsFor`) | `web/src/data/periods.ts` |
 | Rutas, decisiones de la bandeja, formateo | `web/src/lib/{routes,queue,format,alerts}.ts` |
 | Pantallas | `web/src/screens/{Prioridad,Resumen,Informes,Modulo,Agentes,Bandeja,Alertas,Historial}.tsx` |
 | Componentes (barra lateral y encabezado, período, KPI con tendencia, evidencia, gráfico, estados) | `web/src/components/` |
