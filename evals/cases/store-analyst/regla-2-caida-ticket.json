@@ -1,0 +1,160 @@
+{
+  "synthetic": true,
+  "description": "Mismos 6 pedidos cobrados en los dos períodos; el ticket baja de 10.000 a 8.000 (-20%): solo la regla 2.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [
+      {
+        "id": "ord-s2-01",
+        "createdAt": "2026-11-16T15:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-02",
+        "createdAt": "2026-11-17T15:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-03",
+        "createdAt": "2026-11-18T15:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-04",
+        "createdAt": "2026-11-19T15:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-05",
+        "createdAt": "2026-11-20T15:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-06",
+        "createdAt": "2026-11-21T15:00:00Z",
+        "status": "paid",
+        "total": 10000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-07",
+        "createdAt": "2026-11-23T15:00:00Z",
+        "status": "paid",
+        "total": 8000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-08",
+        "createdAt": "2026-11-24T15:00:00Z",
+        "status": "paid",
+        "total": 8000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-09",
+        "createdAt": "2026-11-25T15:00:00Z",
+        "status": "paid",
+        "total": 8000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-10",
+        "createdAt": "2026-11-26T15:00:00Z",
+        "status": "paid",
+        "total": 8000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-11",
+        "createdAt": "2026-11-27T15:00:00Z",
+        "status": "paid",
+        "total": 8000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s2-12",
+        "createdAt": "2026-11-28T15:00:00Z",
+        "status": "paid",
+        "total": 8000,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "orders": 0
+    },
+    "findings": [
+      {
+        "rule": "ticket-drop",
+        "subject": "store",
+        "subjectName": "la tienda",
+        "evidence": [
+          {
+            "label": "Ticket promedio de pedidos cobrados",
+            "value": 8000,
+            "unit": "ARS",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Ticket promedio de pedidos cobrados, período anterior",
+            "value": 10000,
+            "unit": "ARS",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-16",
+              "to": "2026-11-22"
+            }
+          },
+          {
+            "label": "Variación del ticket promedio",
+            "value": -20,
+            "unit": "%",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Pedidos cobrados",
+            "value": 6,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Pedidos cobrados, período anterior",
+            "value": 6,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-16",
+              "to": "2026-11-22"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

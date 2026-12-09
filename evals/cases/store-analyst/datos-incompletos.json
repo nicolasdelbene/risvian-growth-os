@@ -1,0 +1,171 @@
+{
+  "synthetic": true,
+  "description": "Siete pedidos incompletos se descartan y se cuentan (sin total, estado desconocido, fecha mal escrita, sin id, total negativo, total como texto, sin moneda); con los válidos los cobrados caen de 5 a 2: solo la regla 3.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [
+      {
+        "id": "ord-s8-01",
+        "createdAt": "2026-11-16T15:00:00Z",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-02",
+        "createdAt": "2026-11-17T15:00:00Z",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-03",
+        "createdAt": "2026-11-18T15:00:00Z",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-04",
+        "createdAt": "2026-11-19T15:00:00Z",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-05",
+        "createdAt": "2026-11-20T15:00:00Z",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-06",
+        "createdAt": "2026-11-24T15:00:00Z",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-07",
+        "createdAt": "2026-11-26T15:00:00Z",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-90",
+        "createdAt": "2026-11-25T10:00:00Z",
+        "status": "paid",
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-91",
+        "createdAt": "2026-11-25T10:00:00Z",
+        "status": "refunded",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-92",
+        "createdAt": "25/11/2026",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "createdAt": "2026-11-25T10:00:00Z",
+        "status": "paid",
+        "total": 6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-94",
+        "createdAt": "2026-11-25T10:00:00Z",
+        "status": "paid",
+        "total": -6000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-95",
+        "createdAt": "2026-11-25T10:00:00Z",
+        "status": "pending",
+        "total": "6000",
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s8-96",
+        "createdAt": "2026-11-20T10:00:00Z",
+        "status": "pending",
+        "total": 6000
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "orders": 7
+    },
+    "findings": [
+      {
+        "rule": "paid-orders-drop",
+        "subject": "store",
+        "subjectName": "la tienda",
+        "evidence": [
+          {
+            "label": "Pedidos cobrados",
+            "value": 2,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Pedidos cobrados, período anterior",
+            "value": 5,
+            "unit": "pedidos",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-16",
+              "to": "2026-11-22"
+            }
+          },
+          {
+            "label": "Variación de pedidos cobrados",
+            "value": -60,
+            "unit": "%",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Ventas cobradas",
+            "value": 12000,
+            "unit": "ARS",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-23",
+              "to": "2026-11-29"
+            }
+          },
+          {
+            "label": "Ventas cobradas, período anterior",
+            "value": 30000,
+            "unit": "ARS",
+            "source": "tiendanube",
+            "window": {
+              "from": "2026-11-16",
+              "to": "2026-11-22"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

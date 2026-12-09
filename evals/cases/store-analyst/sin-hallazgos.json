@@ -1,0 +1,172 @@
+{
+  "synthetic": true,
+  "description": "Períodos iguales, un pendiente reciente y un cancelado: ninguna regla da hallazgo.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [
+      {
+        "id": "ord-s5-01",
+        "createdAt": "2026-11-16T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-02",
+        "createdAt": "2026-11-17T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-03",
+        "createdAt": "2026-11-18T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-04",
+        "createdAt": "2026-11-19T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-05",
+        "createdAt": "2026-11-20T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-06",
+        "createdAt": "2026-11-21T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-07",
+        "createdAt": "2026-11-22T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-08",
+        "createdAt": "2026-11-16T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-09",
+        "createdAt": "2026-11-17T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-10",
+        "createdAt": "2026-11-18T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-11",
+        "createdAt": "2026-11-23T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-12",
+        "createdAt": "2026-11-24T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-13",
+        "createdAt": "2026-11-25T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-14",
+        "createdAt": "2026-11-26T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-15",
+        "createdAt": "2026-11-27T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-16",
+        "createdAt": "2026-11-28T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-17",
+        "createdAt": "2026-11-29T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-18",
+        "createdAt": "2026-11-23T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-19",
+        "createdAt": "2026-11-24T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-20",
+        "createdAt": "2026-11-25T15:00:00Z",
+        "status": "paid",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-21",
+        "createdAt": "2026-11-28T15:00:00Z",
+        "status": "pending",
+        "total": 9000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s5-22",
+        "createdAt": "2026-11-25T15:00:00Z",
+        "status": "cancelled",
+        "total": 9000,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "orders": 0
+    },
+    "findings": []
+  }
+}

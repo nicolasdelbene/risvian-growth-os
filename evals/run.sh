@@ -796,5 +796,62 @@ s014_c7
 s014_c8
 s014_c9
 
+# ---- Spec 019 · agente Analista de tienda ----
+
+S019_TEST=src/agents/store-analyst/store-analyst.test.ts
+
+s019_c1() {
+  local out
+  if out=$($NODE --test src/agents/store-analyst/ 2>&1); then ok S019-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"; else ko S019-C1; ev "$out"; fi
+}
+
+s019_c2() {
+  local n
+  n=$(find evals/cases/store-analyst -name '*.json' | wc -l | tr -d ' ')
+  if [ "$n" != 8 ]; then ko S019-C2; ev "hay $n casos en evals/cases/store-analyst, se esperan 8"; return; fi
+  s002_test S019-C2 "$S019_TEST" 9 '^C2 '
+}
+
+# Ningún fetch ni método de escritura en el código del agente; además el test que espía fetch en los 8 casos.
+s019_c7() {
+  local hits
+  [ -d src/agents/store-analyst ] || { ko S019-C7; ev "falta src/agents/store-analyst/"; return; }
+  hits=$(grep -rnE '\bfetch[[:space:]]*\(|XMLHttpRequest|api\.tiendanube\.com' src/agents/store-analyst --include='*.ts' | grep -vE '\.test\.ts:' || true)
+  hits="$hits$(grep -rniE "method[[:space:]]*:[[:space:]]*[\"'\`](POST|PUT|PATCH|DELETE)" src/agents/store-analyst --include='*.ts' || true)"
+  if [ -n "$hits" ]; then ko S019-C7; ev "llamada de red o método de escritura en src/agents/store-analyst/: $hits"; return; fi
+  s002_test S019-C7 "$S019_TEST" 1 '^C7 '
+}
+
+# Claves con forma conocida o valores de .env en lo versionado (sin imprimirlos), casos marcados sintéticos y
+# el script sin variables sale con error sin imprimir el valor que sí recibió.
+s019_c8() {
+  local files hits vals val bad=0 f out rc canary="canary-no-imprimir-019"
+  files=$(git ls-files --cached --others --exclude-standard | grep -vE '^\.env$')
+  hits=$(printf '%s\n' "$files" | xargs grep -lE 'sk-ant-[A-Za-z0-9_-]{16,}|EAA[A-Za-z0-9]{20,}|eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|[a-z0-9]{20}\.supabase\.co' 2>/dev/null | grep -v '^evals/run.sh$')
+  if [ -n "$hits" ]; then bad=1; ev "patrón de clave o proyecto real en: $hits"; fi
+  if [ -f .env ]; then
+    vals=$(sed -n 's/^[A-Za-z_][A-Za-z0-9_]*=//p' .env | tr -d '"'"'"'\r' | awk 'length($0) >= 6')
+    while IFS= read -r val; do
+      [ -z "$val" ] && continue
+      if printf '%s\n' "$files" | xargs grep -qF -e "$val" 2>/dev/null; then bad=1; ev "un valor de .env aparece en un archivo versionado"; fi
+    done <<< "$vals"
+  fi
+  for f in evals/cases/store-analyst/*.json; do
+    grep -qE '"synthetic": true' "$f" || { bad=1; ev "$f no se declara sintético"; }
+  done
+  out=$(env -i PATH="$PATH" TN_ACCESS_TOKEN="$canary" $NODE scripts/analyze-store.ts 2>&1); rc=$?
+  if [ "$rc" = 0 ] || ! printf '%s' "$out" | grep -q 'TN_STORE_ID' || printf '%s' "$out" | grep -qF "$canary"; then bad=1; ev "scripts/analyze-store.ts sin variables: exit $rc"; fi
+  if [ "$bad" = 0 ]; then ok S019-C8; ev "sin claves ni valores de .env en archivos versionados; los 8 casos se declaran sintéticos; el script sin variables sale con error y no imprime valores"; else ko S019-C8; fi
+}
+
+s019_c1
+s019_c2
+s002_test S019-C3 "$S019_TEST" 1 '^C3 '
+s002_test S019-C4 "$S019_TEST" 2 '^C4 '
+s002_test S019-C5 "$S019_TEST" 1 '^C5 '
+s002_test S019-C6 "$S019_TEST" 2 '^C6 '
+s019_c7
+s019_c8
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

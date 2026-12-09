@@ -1,0 +1,39 @@
+{
+  "synthetic": true,
+  "description": "Ventana sin pedidos y período anterior sin cobrados: no hay tasa, ticket ni variación que calcular; ninguna regla da hallazgo.",
+  "input": {
+    "range": {
+      "from": "2026-11-23",
+      "to": "2026-11-29"
+    },
+    "orders": [
+      {
+        "id": "ord-s6-01",
+        "createdAt": "2026-11-17T15:00:00Z",
+        "status": "cancelled",
+        "total": 5000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s6-02",
+        "createdAt": "2026-11-19T15:00:00Z",
+        "status": "cancelled",
+        "total": 3000,
+        "currency": "ARS"
+      },
+      {
+        "id": "ord-s6-03",
+        "createdAt": "2026-11-21T15:00:00Z",
+        "status": "cancelled",
+        "total": 4000,
+        "currency": "ARS"
+      }
+    ]
+  },
+  "expected": {
+    "ignored": {
+      "orders": 0
+    },
+    "findings": []
+  }
+}
