@@ -20,6 +20,7 @@ const toRecommendation = (r: Row): RecommendationRecord => ({
   windowStart: String(r.window_start),
   windowEnd: String(r.window_end),
   createdAt: String(r.created_at),
+  ...(r.decided_at === null || r.decided_at === undefined ? {} : { decidedAt: String(r.decided_at) }),
 });
 
 // PostgREST directo, sin librería. Los errores son genéricos: nunca llevan la clave ni la respuesta.
@@ -94,6 +95,7 @@ export function supabaseRepository(opts: { url: string; key: string; fetch: type
           campaign_name: d.campaignName,
           spend: d.spend,
           purchases: d.purchases,
+          purchase_value: d.purchaseValue ?? null,
           currency: d.currency,
         })),
       ),
@@ -142,12 +144,12 @@ export function supabaseRepository(opts: { url: string; key: string; fetch: type
       return (await list("recommendations", brandId, "window_start.desc,priority,id")).map(toRecommendation);
     },
     // Solo pasa de `proposed`: el filtro `status=eq.proposed` hace la transición atómica en la base.
-    async decideRecommendation(brandId, id, status) {
+    async decideRecommendation(brandId, id, status, at = new Date().toISOString()) {
       const where = `brand_id=eq.${encodeURIComponent(brandId)}&id=eq.${encodeURIComponent(id)}`;
       const res = await call("recommendations", `${base}/recommendations?${where}&status=eq.proposed&select=*`, {
         method: "PATCH",
         headers: headers({ "Content-Type": "application/json", Prefer: "return=representation" }),
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, decided_at: at }),
       });
       const changed = (await res.json()) as Row[];
       if (changed.length > 0) return { result: "ok", record: toRecommendation(changed[0]) };
@@ -200,6 +202,7 @@ export function supabaseRepository(opts: { url: string; key: string; fetch: type
           campaignName: String(r.campaign_name),
           spend: Number(r.spend),
           purchases: Number(r.purchases),
+          ...(r.purchase_value === null || r.purchase_value === undefined ? {} : { purchaseValue: Number(r.purchase_value) }),
           currency: String(r.currency),
         }),
       );

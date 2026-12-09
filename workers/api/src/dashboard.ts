@@ -1,11 +1,11 @@
 // Arma el DashboardData de una marca. Los números salen del núcleo (src/metrics.ts y la regla de
-// alertas); lo que la base todavía no tiene sale del contenido del fixture, marcado `source: "example"`.
+// alertas) y de `modules.ts`; bandeja, agentes e informes, de la base (`brand-content.ts`). Spec 021: nada
+// de ejemplo viaja como si fuera de la marca; lo que no se mide va vacío y la pantalla lo dice.
 import { detect, type Finding } from "../../../src/alerts/spend-without-purchases.ts";
 import { cpa, marketingEfficiency, salesByDay } from "../../../src/metrics.ts";
 import type { AlertRecord } from "../../../src/repo/repository.ts";
 import { previousRange } from "../../../src/report/facts.ts";
 import type { AdDay, Order } from "../../../src/types.ts";
-import { actions, agents, modules, priority, reports } from "../../../web/src/data/content.ts";
 import type {
   AlertItem,
   DashboardData,
@@ -14,7 +14,8 @@ import type {
   NoticeItem,
   Severity,
 } from "../../../web/src/data/contract.ts";
-import { campaignsFor, funnelFor, paidKpis, storeKpis } from "../../../web/src/data/series.ts";
+import { actionsFor, agentsFor, modulesFor, reportsFor } from "./brand-content.ts";
+import { paidGrowthFor, storeConversionFor } from "./modules.ts";
 import type { ApiRepository } from "./repo.ts";
 
 /** La misma regla que corre el proceso diario (`src/delivery/daily.ts`). */
@@ -196,20 +197,15 @@ export function noticesFor(records: AlertRecord[], r: DateRange): NoticeItem[] {
     .sort((a, b) => b.sentAt.localeCompare(a.sentAt));
 }
 
-const example = <T extends object>(xs: T[]) => xs.map((x) => ({ ...x, source: "example" as const }));
-
-/** Spec 020: los dos agentes con implementación. Los demás que el contenido marca activos van como "proximamente". */
-export const REAL_AGENTS: readonly string[] = ["analista-ads", "analista-tienda"];
-const agentsForApi = () =>
-  example(agents).map((a) => (a.status === "activo" && !REAL_AGENTS.includes(a.id) ? { ...a, status: "proximamente" as const } : a));
-
 export async function buildDashboard(repo: ApiRepository, brandId: string, range: DateRange): Promise<DashboardData | null> {
   const brand = await repo.getBrand(brandId);
   if (!brand) return null;
-  const [orders, adDays, alertRecords] = await Promise.all([
+  const [orders, adDays, alertRecords, recs, reportRecords] = await Promise.all([
     repo.listOrders(brandId),
     repo.listAdDays(brandId),
     repo.listAlerts(brandId),
+    repo.listRecommendations(brandId),
+    repo.listReports(brandId),
   ]);
   const currency = orders[0]?.currency ?? adDays[0]?.currency ?? "ARS";
   const kpis = mainKpis(orders, adDays, range, currency);
@@ -226,12 +222,12 @@ export async function buildDashboard(repo: ApiRepository, brandId: string, range
     })),
     alerts: alertsFor(adDays, range),
     notices: noticesFor(alertRecords, range),
-    modules: example(modules),
-    agents: agentsForApi(),
-    actions: example(actions),
-    priority: { ...priority, source: "example" },
-    reports: example(reports),
-    paidGrowth: { kpis: paidKpis(range, currency), campaigns: campaignsFor(range), source: "example" },
-    storeConversion: { kpis: storeKpis(range, currency), funnel: funnelFor(range), source: "example" },
+    modules: modulesFor(),
+    agents: agentsFor(recs),
+    actions: actionsFor(recs),
+    priority: null,
+    reports: reportsFor(reportRecords),
+    paidGrowth: paidGrowthFor(adDays, range, currency),
+    storeConversion: storeConversionFor(orders, range, currency),
   };
 }

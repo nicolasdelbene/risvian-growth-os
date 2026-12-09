@@ -35,7 +35,7 @@ export function PrioridadView({ state, onRetry, recs }: { state: Load<DashboardD
   const main = recs?.state.status === "ready" ? mainRecommendation(recs.state.data) : null;
   const aside = recs
     ? main && <span className="week-tag">{formatWindow(main.window.from, main.window.to)}</span>
-    : state.status === "ready" && <span className="week-tag">{state.data.priority.weekLabel}</span>;
+    : state.status === "ready" && state.data.priority && <span className="week-tag">{state.data.priority.weekLabel}</span>;
   return (
     <>
       <PageHeader
@@ -169,6 +169,15 @@ function PeriodKpis({ data }: { data: DashboardData }) {
 
 function PrioridadReady({ data }: { data: DashboardData }) {
   const p = data.priority;
+  // Sin prioridad (modo API sin recomendaciones cargadas): nada de ejemplo, solo el estado vacío.
+  if (!p) {
+    return (
+      <>
+        <EmptyState title={EMPTY_TITLE}>{EMPTY_TEXT}</EmptyState>
+        <PeriodKpis data={data} />
+      </>
+    );
+  }
   const first = data.actions.find((a) => a.id === p.actionId);
   return (
     <>

@@ -3,6 +3,8 @@ import type { DailyPoint } from "../data/contract.ts";
 import { formatCompact, formatCurrency, formatDay } from "../lib/format.ts";
 
 function niceMax(v: number): number {
+  // Un período sin ventas ni gasto: escala mínima en vez de log10(0) = −∞ (el gráfico salía con NaN).
+  if (!(v > 0)) return 1;
   const pow = 10 ** Math.floor(Math.log10(v));
   const n = v / pow;
   const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10;

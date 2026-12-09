@@ -1,6 +1,6 @@
 // Serie sintética diaria y sus agregados por rango. Hace de API: acá se calcula lo que después
 // calculará el backend. Las pantallas nunca importan este archivo; reciben DashboardData.
-import type { CampaignRow, DailyPoint, DateRange, FunnelStep, KpiCard } from "./contract.ts";
+import { LOW_RETURN_THRESHOLD, type CampaignRow, type DailyPoint, type DateRange, type FunnelStep, type KpiCard } from "./contract.ts";
 import { addDays, TODAY } from "./periods.ts";
 
 const SERIES_DAYS = 180;
@@ -84,7 +84,7 @@ const perDay = {
   orders: (d: Day) => d.orders,
 } as const;
 
-type Def = Omit<KpiCard, "value" | "deltaPct" | "spark" | "currency"> & { pick: keyof Totals };
+type Def = Omit<KpiCard, "value" | "deltaPct" | "spark" | "currency" | "id"> & { id: keyof typeof perDay; pick: keyof Totals };
 
 function kpi(def: Def, r: DateRange, currency: string): KpiCard {
   const now = slice(r);
@@ -168,13 +168,17 @@ export function campaignsFor(r: DateRange): CampaignRow[] {
       sales += p * (d.sales / d.orders);
     }
     const n = Math.round(purchases);
+    const efficiency = round2(sales / spend);
+    const flag = n === 0 ? ("sin-compras" as const) : efficiency < LOW_RETURN_THRESHOLD ? ("retorno-bajo" as const) : undefined;
     return {
       id: c.id,
       name: c.name,
       spend,
       purchases: n,
-      efficiency: round2(sales / spend),
+      purchaseValue: Math.round(sales),
+      efficiency,
       cpa: n === 0 ? null : Math.round(spend / n),
+      ...(flag ? { flag } : {}),
     };
   }).sort((a, b) => b.efficiency - a.efficiency);
 }

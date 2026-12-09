@@ -108,6 +108,7 @@ function AgenteReady({ agent, data }: { agent: AgentInfo; data: DashboardData })
       <section className="card panel" aria-labelledby="did-title">
         <p className="label">Última corrida</p>
         <h2 id="did-title" className="card-title">Qué hizo</h2>
+        {agent.did.length === 0 && <p className="later-text">Todavía no hay una corrida guardada de este agente para tu marca.</p>}
         <ol className="steps">
           {agent.did.map((d, i) => (
             <li key={d}>
@@ -134,6 +135,7 @@ function AgenteReady({ agent, data }: { agent: AgentInfo; data: DashboardData })
           <h2 id="recs-title" className="section-title">Qué recomienda</h2>
           <span className="label">{agent.recommendations.length} con evidencia</span>
         </div>
+        {agent.recommendations.length === 0 && <p className="later-text">Por ahora no tiene recomendaciones vigentes para tu marca.</p>}
         <ul className="rec-list">
           {agent.recommendations.map((r) => {
             const action = r.actionId ? data.actions.find((a) => a.id === r.actionId) : undefined;

@@ -38,13 +38,18 @@ function Report({ report, data, latest }: { report: ReportItem; data: DashboardD
       <header className="report-head">
         <div>
           <p className="label">
-            {formatWindow(report.period.from, report.period.to)} · {agentName(data, report.agentId)}
+            {formatWindow(report.period.from, report.period.to)} · {report.agentId ? agentName(data, report.agentId) : "Informe semanal"}
           </p>
           <h2 className="card-title">{report.title}</h2>
         </div>
         {latest && <span className="chip chip-signal">Último</span>}
       </header>
       <p className="report-headline">{report.headline}</p>
+      {report.body?.split("\n").map((line) => (
+        <p key={line} className="report-text">
+          {line}
+        </p>
+      ))}
       <ul className="report-points">
         {report.highlights.map((h) => (
           <li key={h.text}>

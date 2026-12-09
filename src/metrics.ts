@@ -25,3 +25,25 @@ export function salesByDay(orders: Order[]): Record<string, number> {
   }
   return out;
 }
+
+/**
+ * Valor de las compras atribuidas de las filas. `null` si alguna fila con compras no trae el valor
+ * (no medido): nunca se completa con un supuesto. Filas sin compras valen 0 aunque no traigan el dato.
+ */
+export function attributedValue(adDays: AdDay[]): number | null {
+  let total = 0;
+  for (const d of adDays) {
+    if (d.purchases === 0) continue;
+    if (d.purchaseValue === undefined) return null;
+    total += d.purchaseValue;
+  }
+  return total;
+}
+
+/** Retorno sobre el gasto: valor atribuido / gasto. `null` sin gasto o con valor no medido. */
+export function adReturn(adDays: AdDay[]): number | null {
+  const value = attributedValue(adDays);
+  if (value === null) return null;
+  const spend = adDays.reduce((s, d) => s + d.spend, 0);
+  return divide(value, spend);
+}

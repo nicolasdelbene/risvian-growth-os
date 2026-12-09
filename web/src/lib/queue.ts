@@ -42,3 +42,15 @@ export function pendingBadge(demo: boolean, actions: ActionItem[], real: { statu
   if (demo) return pending(actions).length;
   return real ? real.filter((r) => r.status === "proposed" || r.status === "propuesto").length : null;
 }
+
+const REC_STATUS: Record<string, ActionStatus> = { proposed: "propuesto", approved: "aprobado", rejected: "rechazado" };
+
+/**
+ * Spec 021, modo API: la bandeja son las recomendaciones reales. Después de decidir, el estado que devolvió
+ * el API (`real`) reemplaza al que trajo el panel; sin esa lista, las acciones quedan como llegaron.
+ */
+export function applyRecStatuses(actions: ActionItem[], real: { id: string; status: string }[] | null): ActionItem[] {
+  if (!real) return actions;
+  const by = new Map(real.map((r) => [r.id, REC_STATUS[r.status]]));
+  return actions.map((a) => (by.get(a.id) ? { ...a, status: by.get(a.id)! } : a));
+}

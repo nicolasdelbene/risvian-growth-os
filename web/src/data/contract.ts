@@ -10,7 +10,10 @@ export type KpiId =
   | "conversion"
   | "avgTicket"
   | "visits"
-  | "orders";
+  | "orders"
+  | "purchases"
+  | "purchaseValue"
+  | "pendingRate";
 
 /** Cómo se muestra un número: el front solo lo formatea según esto. */
 export type Unit = "currency" | "ratio" | "percent" | "count" | "days";
@@ -185,20 +188,35 @@ export interface ReportItem {
   period: DateRange;
   /** ISO con hora. */
   createdAt: string;
-  agentId: AgentId;
+  /** Ausente en el informe semanal real (spec 013): lo arma el proceso semanal, no un agente. */
+  agentId?: AgentId;
   headline: string;
+  /** Spec 021: el texto del informe real después del titular, tal como se guardó. */
+  body?: string;
   highlights: { text: string; evidence: Evidence }[];
 }
+
+/**
+ * Spec 021: una campaña con retorno menor a este múltiplo devuelve menos de lo que gasta y se marca
+ * `retorno-bajo`. Sin compras se marca `sin-compras`. Lo usan el API y el fixture; ver `decisions.md`.
+ */
+export const LOW_RETURN_THRESHOLD = 1;
+
+export type CampaignFlag = "sin-compras" | "retorno-bajo";
 
 export interface CampaignRow {
   id: string;
   name: string;
   spend: number;
   purchases: number;
-  /** Ventas atribuidas / gasto, ya calculado. */
-  efficiency: number;
+  /** Valor de las compras atribuidas; `null` si Meta no lo informó (no medido). */
+  purchaseValue?: number | null;
+  /** Retorno: valor atribuido / gasto, ya calculado. 0 sin compras; `null` si el valor no está medido. */
+  efficiency: number | null;
   /** Costo por compra; `null` si no hubo compras. */
   cpa: number | null;
+  /** Marca del diseño, calculada por quien manda los datos. Ausente: sin marca. */
+  flag?: CampaignFlag;
 }
 
 export interface FunnelStep {
@@ -219,8 +237,13 @@ export interface DashboardData {
   modules: ModuleInfo[];
   agents: AgentInfo[];
   actions: ActionItem[];
-  priority: WeeklyPriority;
+  /** `null` en modo API (spec 021): la prioridad real sale de las recomendaciones (spec 020). */
+  priority: WeeklyPriority | null;
   reports: ReportItem[];
-  paidGrowth: { kpis: KpiCard[]; campaigns: CampaignRow[]; source?: ExampleSource };
-  storeConversion: { kpis: KpiCard[]; funnel: FunnelStep[]; source?: ExampleSource };
+  /** `empty`: el rango no tiene filas de anuncios; `kpis` y `campaigns` vienen vacíos, nunca en cero. */
+  paidGrowth: { kpis: KpiCard[]; campaigns: CampaignRow[]; source?: ExampleSource; empty?: "sin-anuncios" };
+  /**
+   * `empty`: el rango no tiene pedidos; `kpis` vacío. `funnel` vacío: todavía no se miden visitas (spec 021).
+   */
+  storeConversion: { kpis: KpiCard[]; funnel: FunnelStep[]; source?: ExampleSource; empty?: "sin-pedidos" };
 }

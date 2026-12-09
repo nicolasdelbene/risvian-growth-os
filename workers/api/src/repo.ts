@@ -3,7 +3,7 @@ import type { Repository } from "../../../src/repo/repository.ts";
 import { supabaseRepository } from "../../../src/repo/supabase.ts";
 import { normalizeEmail, type AccessStore, type MemberStore } from "./auth.ts";
 
-export type ApiRepository = Pick<Repository, "listOrders" | "listAdDays" | "listAlerts" | "listRecommendations" | "decideRecommendation"> & {
+export type ApiRepository = Pick<Repository, "listOrders" | "listAdDays" | "listAlerts" | "listRecommendations" | "decideRecommendation" | "listReports"> & {
   getBrand(brandId: string): Promise<{ id: string; name: string } | null>;
 };
 
@@ -15,6 +15,7 @@ export function memoryApiRepository(repo: Repository, brands: Record<string, str
     listAlerts: (b) => repo.listAlerts(b),
     listRecommendations: (b) => repo.listRecommendations(b),
     decideRecommendation: (b, id, s) => repo.decideRecommendation(b, id, s),
+    listReports: (b) => repo.listReports(b),
     async getBrand(brandId) {
       return brandId in brands ? { id: brandId, name: brands[brandId] } : null;
     },
@@ -44,6 +45,7 @@ export function supabaseApiRepository(opts: Opts): ApiRepository {
     listAlerts: (b) => core.listAlerts(b),
     listRecommendations: (b) => core.listRecommendations(b),
     decideRecommendation: (b, id, s) => core.decideRecommendation(b, id, s),
+    listReports: (b) => core.listReports(b),
     async getBrand(brandId) {
       const rows = await get(opts, `brands?brand_id=eq.${encodeURIComponent(brandId)}&select=brand_id,name&limit=1`, "brands");
       return rows[0] ? { id: String(rows[0].brand_id), name: String(rows[0].name) } : null;
