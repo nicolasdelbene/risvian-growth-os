@@ -40,7 +40,8 @@ Se cargan una vez por Worker, con `wrangler secret put <NOMBRE> --config <archiv
 | daily | ANTHROPIC_API_KEY | consola de Anthropic, API Keys (informe semanal con IA; sin ella usa la plantilla) |
 | tiendanube | TN_CLIENT_ID | portal de socios de Tiendanube, datos de la app |
 | tiendanube | TN_CLIENT_SECRET | portal de socios de Tiendanube, datos de la app |
-| tiendanube | TOKEN_ENC_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`) |
+| tiendanube | TOKEN_ENC_KEY | la misma clave de 32 bytes en base64 que `CRED_ENC_KEY` de `daily` (el proceso diario descifra lo que guarda este Worker) |
+| tiendanube | SUPABASE_SERVICE_KEY | la misma clave de Supabase |
 | meta | META_APP_SECRET | developers.facebook.com, la app, Configuración básica |
 | meta | STATE_SECRET | texto aleatorio largo (`openssl rand -base64 32`) |
 | meta | TOKEN_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`) |
@@ -61,6 +62,7 @@ Las pasa `scripts/deploy.sh` con `--var NOMBRE:valor`, leídas del entorno. No s
 |---|---|---|
 | api | SUPABASE_URL | URL del proyecto de Supabase |
 | daily | SUPABASE_URL | la misma URL |
+| tiendanube | SUPABASE_URL | la misma URL |
 | daily | EMAIL_FROM | remitente verificado en Resend (opcional) |
 | meta | META_APP_ID | id de la app de Meta |
 | web | VITE_API_URL | `https://api.risvian.com` (se incorpora al construir el panel; sin ella el panel muestra datos de ejemplo) |
@@ -99,6 +101,8 @@ La carpeta `.wrangler/` que crea la herramienta queda fuera del repo (`.gitignor
 
 La de Meta tiene que ser idéntica a `REDIRECT_URI`.
 
+Para conectar una marca a Tiendanube se le da el enlace `https://api.risvian.com/oauth/tiendanube/start?brand=<uuid de la marca>`: lleva al diálogo de Tiendanube con un `state` firmado que vence a los 10 minutos, y al autorizar el token queda cifrado en `brand_credentials`. Sin `state` válido el callback responde 400.
+
 ## 7. Verificar
 
 Seguir `docs/deploy-checklist.md`. La primera prueba es `https://api.risvian.com/health`: responde `{"ok":true}`.
@@ -106,6 +110,5 @@ Seguir `docs/deploy-checklist.md`. La primera prueba es `https://api.risvian.com
 ## Abierto
 
 - ❓ `workers/meta/src/index.ts` exporta `route` pero no un `default` con `fetch` y `scheduled`: `wrangler deploy` de `meta` no va a poder servir `/oauth/meta/*` ni correr su cron hasta que una spec agregue ese punto de entrada. Lo cierra una spec nueva de `meta`.
-- ❓ `tiendanube` guarda los tokens en memoria (`memoryStore`): se pierden al reiniciar el Worker. Lo cierra la spec que lo conecte a Supabase.
-- ❓ Solo `api` y `daily` responden `/health`; `tiendanube` y `meta` se verifican con el 404 de la raíz y la redirección de `start` (ver checklist).
+- ❓ `api`, `daily` y `tiendanube` responden `/health`, pero la ruta `api.risvian.com/health` es de `api`: el de `tiendanube` se verifica en su `workers.dev`. `meta` se verifica con la redirección de `start` (ver checklist).
 - ❓ Si el plan gratis alcanza para los cuatro Workers y el cron de `meta` (límite de crons por cuenta) no se verificó con la cuenta real.

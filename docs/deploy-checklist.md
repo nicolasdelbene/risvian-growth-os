@@ -8,7 +8,9 @@ Marcar cada punto después de `scripts/deploy.sh all`. Detalle de cada paso en `
 - [ ] `https://app.risvian.com` abre el panel; la pantalla de acceso pide el token de la marca.
 - [ ] Con el token de una marca, el panel muestra datos reales (los módulos de ejemplo llevan su rótulo).
 - [ ] Recargar una ruta interna del panel no da 404 (vuelve al panel).
-- [ ] `https://api.risvian.com/oauth/tiendanube/callback` sin parámetros responde un error controlado, no 404 de Cloudflare ni 500.
+- [ ] `https://api.risvian.com/oauth/tiendanube/callback` sin parámetros responde 400 (enlace inválido), no 404 de Cloudflare ni 500.
+- [ ] `https://api.risvian.com/oauth/tiendanube/start?brand=<uuid de la marca>` redirige al diálogo de Tiendanube; al autorizar, la marca queda con una fila `tiendanube` en `brand_credentials`.
+- [ ] `https://risvian-tiendanube.nitido-data.workers.dev/health` responde 200 (o el `workers.dev` de la cuenta).
 - [ ] `https://api.risvian.com/oauth/meta/start` redirige a Meta (requiere el punto de entrada de `meta`; ver "Abierto" en el manual).
 - [ ] En el portal de Tiendanube y en la app de Meta están cargadas las URLs de la sección 6 del manual.
 - [ ] En el panel de Cloudflare, Workers, `risvian-daily`, Triggers: figura el cron `0 11 * * *`.

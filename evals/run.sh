@@ -796,5 +796,35 @@ s014_c7
 s014_c8
 s014_c9
 
+# ---- Spec 017 · Tiendanube: token persistente y punto de entrada del Worker ----
+
+s017_c1() {
+  local out
+  if out=$(cd workers/tiendanube && $NODE --test 2>&1) && printf '%s' "$out" | grep -qE '(ℹ|#) fail 0( |$)' && printf '%s' "$out" | grep -qE '(ℹ|#) pass 13( |$)'; then
+    ok S017-C1; ev "$(printf '%s\n' "$out" | grep -E '(ℹ|#) (tests|pass|fail) ' | tr '\n' ' ')"
+  else ko S017-C1; ev "$out"; fi
+}
+
+s017_c8() {
+  local good=1 f=workers/tiendanube/wrangler.toml n
+  grep -iE '^[[:space:]]*[A-Za-z_]*(SECRET|TOKEN|KEY|PASSWORD)[A-Za-z_]*[[:space:]]*=' "$f" && good=0
+  grep -E 'eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|[a-z0-9]{20}\.supabase\.co|=[[:space:]]*"[A-Za-z0-9+/=_-]{24,}"' "$f" && good=0
+  for n in TN_CLIENT_ID TN_CLIENT_SECRET TOKEN_ENC_KEY SUPABASE_SERVICE_KEY; do
+    grep -qE "^\| tiendanube \| $n \|" docs/deploy.md || { good=0; ev "el manual no menciona el secreto $n del Worker de tiendanube"; }
+    grep -qF "$n" "$f" || { good=0; ev "wrangler.toml no nombra $n"; }
+  done
+  grep -qE '^\| tiendanube \| SUPABASE_URL \|' docs/deploy.md || { good=0; ev "el manual no menciona SUPABASE_URL de tiendanube"; }
+  if [ "$good" = 1 ]; then ok S017-C8; ev "$f sin valores; el manual lista los 4 secretos y SUPABASE_URL de tiendanube"; else ko S017-C8; fi
+}
+
+s017_c1
+s002_test S017-C2 workers/tiendanube/src/persist.test.ts 1 '^P2 '
+s002_test S017-C3 workers/tiendanube/src/persist.test.ts 1 '^P3 '
+s002_test S017-C4 workers/tiendanube/src/persist.test.ts 1 '^P4 '
+s002_test S017-C5 workers/tiendanube/src/persist.test.ts 1 '^P5 '
+s002_test S017-C6 workers/tiendanube/src/persist.test.ts 1 '^P6 '
+s002_test S017-C7 workers/tiendanube/src/persist.test.ts 1 '^P7 '
+s017_c8
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

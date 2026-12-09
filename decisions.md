@@ -407,3 +407,15 @@
 **Qué se decide**: el archivo se llama `0006_recommendations.sql` como pide la spec. El script lee la misma ventana que `scripts/weekly.ts` (7 días completos y los 7 previos), usa IA solo si están `ANTHROPIC_API_KEY` y `LLM_MODEL`, y con `--save` exige `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` y `BRAND_ID`, sumadas vacías a `.env.example`.
 **Por qué**: los números siguen a las specs y no al orden de merge: 0003 es de la spec 010, 0005 de la 013 y la spec 011 reserva `0004_brand_members.sql`. Sin credenciales del modelo la spec pide plantilla, no un error.
 **La invalidaría**: que la herramienta de migraciones exija números contiguos.
+
+## 2026-12-09 · [tiendanube] El callback exige `state` firmado y los tests existentes lo llevan
+
+**Qué se decide**: `GET /oauth/tiendanube/callback` responde 400 sin `state` válido (HMAC con `TN_CLIENT_SECRET`, vence a los 10 minutos, lleva el `brand_id`). Los tests `C4`, `C5` y `C8` de `worker.test.ts` mandan un `state` válido; sus nombres y cantidad no cambian. `TokenStore.save` recibe `brandId` como tercer parámetro opcional.
+**Por qué**: `brand_credentials` se indexa por marca y sin `state` el callback no sabe a qué marca guardar el token; un código canjeado para una marca no pedida sería un token huérfano o mal asignado.
+**La invalidaría**: que Tiendanube deje de devolver el `state` en el callback.
+
+## 2026-12-09 · [tiendanube] Un fallo de la base en `store-redact` responde 500 genérico
+
+**Qué se decide**: si el borrado en `brand_credentials` falla, `store-redact` responde 500 sin detalle; un borrado de una tienda que no está responde 200.
+**Por qué**: con 200 Tiendanube no reintentaría y el token quedaría guardado tras un pedido de borrado; el 200 idempotente hace que el orden de llegada de los eventos no importe.
+**La invalidaría**: que Tiendanube trate un 5xx como baja definitiva del webhook.

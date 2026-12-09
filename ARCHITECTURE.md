@@ -16,7 +16,8 @@ flowchart TD
   BTN[botón conectar] --> MC[meta-connection]
   MC --> META
   TNB[Tiendanube botón y webhooks] --> TC[tiendanube-connection]
-  TC --> TS[TokenStore con token cifrado]
+  TC --> TS[TokenStore: brand_credentials en Postgres, token cifrado]
+  TS --> PG
   PG --> BA[brand-api]
   BA --> BD[brand-dashboard]
   FX[fixtureProvider sin VITE_API_URL] --> BD
@@ -152,19 +153,21 @@ Tests: `node --experimental-strip-types --test workers/daily/`.
 
 ## Worker de Tiendanube (`workers/tiendanube/`)
 
-Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin dependencias. `fetch` y el almacenamiento se inyectan; nada está desplegado.
+Funciones puras sobre `Request`/`Response` para un Cloudflare Worker, sin dependencias nuevas. `fetch`, el almacenamiento y el reloj se inyectan; los tests no usan red. Nada está desplegado.
 
 | Pieza | Ruta |
 |---|---|
 | Firma HMAC-SHA256 (el cifrado es el módulo común `src/crypto/credentials.ts`) | `workers/tiendanube/src/crypto.ts` |
-| `TokenStore` y `memoryStore()` (luego Supabase) | `workers/tiendanube/src/store.ts` |
-| `GET /oauth/tiendanube/callback` | `workers/tiendanube/src/oauth.ts` |
+| `TokenStore` y `memoryStore()` | `workers/tiendanube/src/store.ts` |
+| `supabaseStore`: guarda y borra en `brand_credentials` (`source = tiendanube`, `store_or_account_id` = id de la tienda; mismo formato que lee `workers/daily`) | `workers/tiendanube/src/store-supabase.ts` |
+| `state` firmado (HMAC con el secreto de la app, vence a los 10 minutos, lleva la marca) | `workers/tiendanube/src/state.ts` |
+| `GET /oauth/tiendanube/start?brand=<uuid>` (302 al diálogo) y `GET /oauth/tiendanube/callback` (400 sin `state` válido) | `workers/tiendanube/src/oauth.ts` |
 | `POST /webhooks/tiendanube/{store-redact,customers-redact,customers-data-request}` | `workers/tiendanube/src/webhooks.ts` |
-| Router `fetch(req, env)` | `workers/tiendanube/src/index.ts` |
+| `export default { fetch }`: router, `GET /health`, 404, 503 si falta la base | `workers/tiendanube/src/index.ts` |
 | Nombres de variables (sin valores) | `workers/tiendanube/wrangler.toml` |
 | Formato de webhooks y firma, con fuentes | `docs/research/2026-12-08-tiendanube-webhooks-y-firma.md` |
 
-Variables: `TN_CLIENT_ID`, `TN_CLIENT_SECRET` (también firma los webhooks), `TOKEN_ENC_KEY` (AES-256, 32 bytes en base64). Tests: `cd workers/tiendanube && node --experimental-strip-types --test`.
+Variables: `TN_CLIENT_ID`, `TN_CLIENT_SECRET` (también firma los webhooks), `TOKEN_ENC_KEY` (AES-256, 32 bytes en base64), `SUPABASE_URL` y `SUPABASE_SERVICE_KEY` (guardan el token). Tests: `cd workers/tiendanube && node --experimental-strip-types --test`.
 ## API de la marca (`workers/api/`)
 
 Worker que devuelve el `DashboardData` de una marca calculado con el núcleo. Funciones puras sobre `Request`/`Response`; acceso, repositorio y `fetch` se inyectan. Sin despliegue: la migración 0003, el alta de tokens y el despliegue los hace una persona.
@@ -237,4 +240,4 @@ Cinco piezas, cada una con su `wrangler.toml` sin secretos:
 - `scripts/deploy.sh <pieza|all> [--dry-run]`: variables no secretas obligatorias del entorno (`SUPABASE_URL` en `api` y `daily`, `META_APP_ID` en `meta`, `VITE_API_URL` en `web`) pasadas con `--var`; con `--dry-run` no llama a `wrangler` ni a `npm`.
 - Secretos: `wrangler secret put`; la tabla pieza → nombre → origen está en `docs/deploy.md`.
 - `.wrangler/` está en `.gitignore`.
-- Abiertos (en `docs/deploy.md`): `workers/meta/src/index.ts` no exporta `default` (no se puede servir ni correr su cron); `tiendanube` guarda tokens en memoria.
+- Abiertos (en `docs/deploy.md`): `workers/meta/src/index.ts` no exporta `default` (no se puede servir ni correr su cron).
