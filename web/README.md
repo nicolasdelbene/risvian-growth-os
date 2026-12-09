@@ -29,7 +29,7 @@ node --experimental-strip-types ../workers/api/scripts/dev-server.ts 8787 http:/
 VITE_API_URL=http://localhost:8787 npx vite --port 5199
 ```
 
-La pantalla de acceso pide el token; el del servidor local es `demo-token-sintetico-local-0001` (sintético, solo sirve ahí). Capturas del modo API: `node scripts/capture-api.mjs http://localhost:5199/ ../docs/screens`.
+La entrada es el ingreso por email: con el servidor local, escribí `demo@ejemplo.test` (el único invitado) y abrí el enlace que el servidor imprime en su consola, en el mismo navegador. Cualquier otro email ve el mismo "Revisá tu correo" y no recibe nada. De respaldo, "Entrar con el código" acepta el token `demo-token-sintetico-local-0001` (sintético, solo sirve ahí). Capturas del modo API: `node scripts/capture-api.mjs http://localhost:5199/ ../docs/screens`.
 
 ## Capturas
 

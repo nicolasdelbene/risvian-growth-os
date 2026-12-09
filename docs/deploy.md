@@ -5,7 +5,7 @@ Cinco piezas, todas en Cloudflare (plan gratis alcanza para empezar):
 | Pieza | Qué es | Dónde queda |
 |---|---|---|
 | `web` | el panel (archivos estáticos) | `app.risvian.com` |
-| `api` | los datos del panel | `api.risvian.com/api/*` y `/health` |
+| `api` | los datos del panel y el ingreso por email | `api.risvian.com/api/*`, `/auth/*` y `/health` |
 | `tiendanube` | conexión de Tiendanube y webhooks | `api.risvian.com/oauth/tiendanube/*` y `/webhooks/tiendanube/*` |
 | `meta` | conexión de Meta | `api.risvian.com/oauth/meta/*` |
 | `daily` | el proceso diario (corre solo, 11:00 UTC) | sin dirección pública salvo `/health` en su `workers.dev` |
@@ -33,6 +33,8 @@ Se cargan una vez por Worker, con `wrangler secret put <NOMBRE> --config <archiv
 | Pieza | Secreto | De dónde sale |
 |---|---|---|
 | api | SUPABASE_SERVICE_KEY | Supabase, Project Settings, API, clave de servicio |
+| api | SUPABASE_PUBLISHABLE_KEY | Supabase, Project Settings, API Keys, clave publicable (`sb_publishable_...`); la usa solo el Worker para el ingreso por email |
+| api | AUTH_REDIRECT_URL | la URL del panel adonde vuelve el enlace del email (`https://app.risvian.com/`); la misma que se carga en Supabase Auth |
 | daily | SUPABASE_SERVICE_KEY | la misma clave de Supabase |
 | daily | CRED_ENC_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`); la misma con la que se cifran las credenciales de las marcas |
 | daily | TELEGRAM_BOT_TOKEN | @BotFather en Telegram |
@@ -96,6 +98,7 @@ La carpeta `.wrangler/` que crea la herramienta queda fuera del repo (`.gitignor
 | Portal de socios de Tiendanube | Webhooks de privacidad: customers-redact | `https://api.risvian.com/webhooks/tiendanube/customers-redact` |
 | Portal de socios de Tiendanube | Webhooks de privacidad: customers-data-request | `https://api.risvian.com/webhooks/tiendanube/customers-data-request` |
 | App de Meta, Facebook Login | URI de redireccionamiento de OAuth válidos | `https://api.risvian.com/oauth/meta/callback` |
+| Supabase, Authentication, URL Configuration | Redirect URLs | `https://app.risvian.com/` (igual a `AUTH_REDIRECT_URL`) |
 
 La de Meta tiene que ser idéntica a `REDIRECT_URI`.
 

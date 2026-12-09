@@ -3,7 +3,7 @@
 import type { DashboardData, DateRange } from "./contract.ts";
 import { fixtureProvider, type DataProvider } from "./provider.ts";
 
-export type ApiErrorKind = "sin-token" | "no-autorizado" | "red" | "servidor" | "invalido";
+export type ApiErrorKind = "sin-token" | "no-autorizado" | "sin-acceso" | "red" | "servidor" | "invalido";
 
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
@@ -35,6 +35,8 @@ const browserFetch: typeof fetch = (input, init) => globalThis.fetch(input, init
 export function createApiProvider(opts: {
   baseUrl: string;
   getToken: () => string | null;
+  /** Con sesión por email: la marca elegida viaja en `&brand=`. Con token de marca no hace falta. */
+  getBrand?: () => string | null;
   fetch?: typeof fetch;
 }): DataProvider {
   const base = opts.baseUrl.replace(/\/+$/, "");
@@ -44,7 +46,8 @@ export function createApiProvider(opts: {
     async load(_brandId, range: DateRange) {
       const token = opts.getToken();
       if (!token) throw new ApiError("sin-token", "Falta el código de acceso.");
-      const url = `${base}/api/dashboard?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`;
+      const brand = opts.getBrand?.() ?? null;
+      const url = `${base}/api/dashboard?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}${brand ? `&brand=${encodeURIComponent(brand)}` : ""}`;
       let res: Response;
       try {
         res = await send(url, { headers: { Authorization: `Bearer ${token}` } });
@@ -52,6 +55,7 @@ export function createApiProvider(opts: {
         throw new ApiError("red", "No pudimos conectar con el servidor. Revisá tu conexión y probá de nuevo.");
       }
       if (res.status === 401) throw new ApiError("no-autorizado", "El código de acceso no es válido o fue revocado.");
+      if (res.status === 403) throw new ApiError("sin-acceso", "No tenés acceso a esa marca.");
       if (!res.ok) throw new ApiError("servidor", `El servidor respondió ${res.status}.`);
       let body: unknown;
       try {
