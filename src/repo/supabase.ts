@@ -7,6 +7,21 @@ const CHUNK = 500;
 
 type Row = Record<string, unknown>;
 
+const toRecommendation = (r: Row): RecommendationRecord => ({
+  id: String(r.id),
+  agent: String(r.agent),
+  rule: String(r.rule),
+  subject: String(r.subject),
+  title: String(r.title),
+  body: String(r.body),
+  priority: Number(r.priority),
+  status: r.status as RecommendationRecord["status"],
+  evidence: r.evidence as RecommendationRecord["evidence"],
+  windowStart: String(r.window_start),
+  windowEnd: String(r.window_end),
+  createdAt: String(r.created_at),
+});
+
 // PostgREST directo, sin librería. Los errores son genéricos: nunca llevan la clave ni la respuesta.
 export function supabaseRepository(opts: { url: string; key: string; fetch: typeof fetch }): Repository {
   const base = `${opts.url.replace(/\/+$/, "")}/rest/v1`;
@@ -124,22 +139,21 @@ export function supabaseRepository(opts: { url: string; key: string; fetch: type
         "ignore-duplicates",
       ),
     async listRecommendations(brandId) {
-      return (await list("recommendations", brandId, "window_start.desc,priority,id")).map(
-        (r): RecommendationRecord => ({
-          id: String(r.id),
-          agent: String(r.agent),
-          rule: String(r.rule),
-          subject: String(r.subject),
-          title: String(r.title),
-          body: String(r.body),
-          priority: Number(r.priority),
-          status: r.status as RecommendationRecord["status"],
-          evidence: r.evidence as RecommendationRecord["evidence"],
-          windowStart: String(r.window_start),
-          windowEnd: String(r.window_end),
-          createdAt: String(r.created_at),
-        }),
-      );
+      return (await list("recommendations", brandId, "window_start.desc,priority,id")).map(toRecommendation);
+    },
+    // Solo pasa de `proposed`: el filtro `status=eq.proposed` hace la transición atómica en la base.
+    async decideRecommendation(brandId, id, status) {
+      const where = `brand_id=eq.${encodeURIComponent(brandId)}&id=eq.${encodeURIComponent(id)}`;
+      const res = await call("recommendations", `${base}/recommendations?${where}&status=eq.proposed&select=*`, {
+        method: "PATCH",
+        headers: headers({ "Content-Type": "application/json", Prefer: "return=representation" }),
+        body: JSON.stringify({ status }),
+      });
+      const changed = (await res.json()) as Row[];
+      if (changed.length > 0) return { result: "ok", record: toRecommendation(changed[0]) };
+      const found = await call("recommendations", `${base}/recommendations?${where}&select=*&limit=1`, { method: "GET", headers: headers() });
+      const rows = (await found.json()) as Row[];
+      return rows.length > 0 ? { result: "conflict", record: toRecommendation(rows[0]) } : { result: "not-found" };
     },
     saveReport: (brandId, r) =>
       upsert("reports", "brand_id,week_start", [

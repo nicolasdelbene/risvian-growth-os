@@ -3,7 +3,9 @@ import { routeTitle, Sidebar, Topbar } from "./components/Layout.tsx";
 import { PeriodFilter, periodLabel, type PeriodState } from "./components/PeriodFilter.tsx";
 import type { DashboardData } from "./data/contract.ts";
 import { argentinaToday, periodsFor, systemClock, TODAY, type Clock } from "./data/periods.ts";
-import { ApiError, chooseProvider, clearToken, createApiProvider, readToken, saveToken } from "./data/apiProvider.ts";
+import { ApiError, chooseProvider, clearToken, createApiProvider, createRecommendationsClient, readToken, saveToken } from "./data/apiProvider.ts";
+import type { RecommendationsSource } from "./data/recommendations.ts";
+import { useRecommendations } from "./lib/useRecommendations.ts";
 import { cleanCallbackUrl, parseCallback } from "./auth/callback.ts";
 import { createAuthClient, type MyBrand } from "./auth/client.ts";
 import { completeCallback, logout, refreshSession, requestLink, resume, type FlowDeps, type IngresoState, type Landing } from "./auth/flow.ts";
@@ -21,7 +23,7 @@ import { BandejaView } from "./screens/Bandeja.tsx";
 import { HistorialView } from "./screens/Historial.tsx";
 import { InformesView } from "./screens/Informes.tsx";
 import { ModuloView } from "./screens/Modulo.tsx";
-import { PrioridadView } from "./screens/Prioridad.tsx";
+import { PrioridadView, type RecsPanel } from "./screens/Prioridad.tsx";
 import { ResumenView } from "./screens/Resumen.tsx";
 
 const BRAND_ID = "casa-norte";
@@ -40,6 +42,7 @@ export function Screen({
   decisions,
   onDecide,
   onUndo,
+  recs,
 }: {
   route: Route;
   state: Load<DashboardData>;
@@ -47,10 +50,12 @@ export function Screen({
   decisions?: Decisions;
   onDecide?: (id: string, d: Decision) => void;
   onUndo?: (id: string) => void;
+  /** Spec 020, modo API: recomendaciones reales para la Prioridad. Sin esto, la Prioridad del fixture. */
+  recs?: RecsPanel;
 }) {
   switch (route.name) {
     case "prioridad":
-      return <PrioridadView state={state} onRetry={onRetry} />;
+      return <PrioridadView state={state} onRetry={onRetry} recs={recs} />;
     case "resumen":
       return <ResumenView state={state} onRetry={onRetry} />;
     case "informes":
@@ -185,6 +190,28 @@ export function App({ config }: { config: AppConfig }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [config.apiUrl, config.fetch],
   );
+  // Spec 020: recomendaciones reales con el mismo acceso que los datos (token de la marca o sesión + marca).
+  const tokenRecs = useMemo<RecommendationsSource | null>(
+    () => (config.apiUrl ? createRecommendationsClient({ baseUrl: config.apiUrl, fetch: config.fetch, getToken: () => readToken(config.storage) }) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [config.apiUrl, config.fetch],
+  );
+  const sessionRecs = useMemo<RecommendationsSource | null>(
+    () =>
+      config.apiUrl
+        ? createRecommendationsClient({
+            baseUrl: config.apiUrl,
+            fetch: config.fetch,
+            getToken: () => {
+              const s = loadSession(kv, now());
+              return s.status === "active" ? s.session.accessToken : null;
+            },
+            getBrand: () => readBrand(kv),
+          })
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [config.apiUrl, config.fetch],
+  );
   const sessionProvider = useMemo<DataProvider | null>(() => {
     if (!config.apiUrl) return null;
     const api = createApiProvider({
@@ -230,6 +257,7 @@ export function App({ config }: { config: AppConfig }) {
         <Panel
           key="token"
           provider={tokenProvider}
+          recsSource={tokenRecs}
           demo={false}
           today={apiToday}
           prefs={prefs}
@@ -273,6 +301,7 @@ export function App({ config }: { config: AppConfig }) {
         <Panel
           key={`${view.brand.id}-${view.gen}`}
           provider={sessionProvider as DataProvider}
+          recsSource={sessionRecs}
           demo={false}
           today={apiToday}
           prefs={prefs}
@@ -309,6 +338,7 @@ export interface Account {
 
 function Panel({
   provider,
+  recsSource = null,
   onUnauthorized,
   onForbidden,
   account,
@@ -317,6 +347,8 @@ function Panel({
   prefs,
 }: {
   provider: DataProvider;
+  /** Spec 020: solo en modo API. */
+  recsSource?: RecommendationsSource | null;
   onUnauthorized: () => void;
   onForbidden?: () => void;
   account?: Account;
@@ -337,6 +369,7 @@ function Panel({
   const [decisions, setDecisions] = useState<Decisions>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const { state: loaded, retry } = useDashboard(provider, BRAND_ID, period.range);
+  const recs = useRecommendations(demo ? null : recsSource);
 
   const handlers = useRef({ onUnauthorized, onForbidden });
   handlers.current = { onUnauthorized, onForbidden };
@@ -370,7 +403,9 @@ function Panel({
     [ready],
   );
   const onUndo = useCallback((id: string) => setDecisions((prev) => undo(prev, id)), []);
-  const pendingCount = ready ? pendingBadge(demo, ready.actions) : null;
+  // Fixture: acciones propuestas. Modo API: solo recomendaciones reales propuestas (spec 020); la bandeja
+  // sigue siendo de ejemplo, así que su insignia no lleva número y "Aprobar" lleva a la Prioridad.
+  const pendingCount = ready ? pendingBadge(demo, ready.actions, recs.raw) : null;
 
   return (
     <div className="shell" data-sidebar={sidebarHidden ? "oculto" : "visible"}>
@@ -379,7 +414,7 @@ function Panel({
         route={route}
         brandName={ready ? ready.brand.name : null}
         modules={ready ? ready.modules : null}
-        pendingCount={pendingCount}
+        pendingCount={demo ? pendingCount : null}
         activeAlerts={ready ? activeAlerts(ready).length : null}
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
@@ -394,6 +429,7 @@ function Panel({
           section={routeTitle(route)}
           periodLabel={periodLabel(period)}
           pendingCount={pendingCount}
+          approveHref={demo ? "#/bandeja" : "#/prioridad"}
           onMenu={() => setMenuOpen(true)}
           sidebarHidden={sidebarHidden}
           onShowSidebar={() => setHidden(false)}
@@ -401,7 +437,7 @@ function Panel({
         <main id="contenido" className="main" tabIndex={-1}>
           <div className="container">
             <PeriodFilter value={period} onChange={setPeriod} today={today} demo={demo} />
-            <Screen route={route} state={state} onRetry={retry} decisions={decisions} onDecide={onDecide} onUndo={onUndo} />
+            <Screen route={route} state={state} onRetry={retry} decisions={decisions} onDecide={onDecide} onUndo={onUndo} recs={recs.panel} />
           </div>
         </main>
       </div>

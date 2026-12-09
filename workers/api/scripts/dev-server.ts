@@ -8,6 +8,7 @@ import { memoryAccessStore, memoryMemberStore, type Jwk } from "../src/auth.ts";
 import type { AuthGateway } from "../src/gotrue.ts";
 import { handle, type Deps } from "../src/index.ts";
 import { memoryApiRepository } from "../src/repo.ts";
+import { runAgents } from "../../daily/src/agents.ts";
 
 export const DEMO_TOKEN = "demo-token-sintetico-local-0001";
 const PORT = Number(process.argv[2] ?? 8787);
@@ -47,6 +48,8 @@ await core.saveAlerts(BRAND, [
   { id: "aviso-2", kind: "spend-without-purchases", body: "Ojo, hay plata saliendo sin ventas:\n- \"Remarketing · carrito\" gastó sin traer ninguna compra.", createdAt: `${day(DAYS - 3)}T11:04:00Z` },
   { id: "aviso-1", kind: "spend-without-purchases", body: "Ojo, hay plata saliendo sin ventas:\n- \"Prospección · reels\" gastó sin traer ninguna compra.", createdAt: `${day(DAYS - 34)}T11:06:00Z` },
 ]);
+// Spec 020: las recomendaciones salen de correr los dos agentes reales sobre la marca sintética (plantilla, sin IA).
+await runAgents({ brandId: BRAND, repo: core, today: "2026-12-09", nowIso: `${END}T11:00:00Z`, run: { ads: true, store: true } });
 const access = memoryAccessStore();
 await access.add(BRAND, DEMO_TOKEN);
 

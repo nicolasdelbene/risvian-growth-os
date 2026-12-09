@@ -14,7 +14,7 @@ export function AgentStatusChip({ agent }: { agent: AgentInfo }) {
       Activo
     </span>
   ) : (
-    <span className="chip chip-later">Después del curso</span>
+    <span className="chip chip-later">{agent.status === "proximamente" ? "Próximamente" : "Después del curso"}</span>
   );
 }
 
@@ -92,10 +92,10 @@ function AgenteReady({ agent, data }: { agent: AgentInfo; data: DashboardData })
   if (agent.status !== "activo") {
     return (
       <section className="card later reveal" style={{ animationDelay: "80ms" }}>
-        <span className="chip chip-later">Después del curso</span>
+        <AgentStatusChip agent={agent} />
         <h2 className="card-title">Este agente todavía no trabaja en tu marca</h2>
         <p className="later-text">
-          {agent.name} llega después del curso. Cuando esté activo vas a ver acá qué hizo, con qué datos y qué te
+          {agent.name} {agent.status === "proximamente" ? "todavía no está disponible" : "llega después del curso"}. Cuando esté activo vas a ver acá qué hizo, con qué datos y qué te
           recomienda, siempre con su evidencia. Hasta entonces no muestra números.
         </p>
       </section>

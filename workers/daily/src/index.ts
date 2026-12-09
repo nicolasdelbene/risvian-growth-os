@@ -37,7 +37,11 @@ interface ExecutionContext {
 
 export function depsFromEnv(env: Env, f: typeof fetch, log: (line: string) => void): RunDeps {
   const db = { url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_KEY, fetch: f };
+  // Spec 020: los agentes redactan con el mismo cliente que el informe semanal; sin clave, plantilla.
+  const llm = env.ANTHROPIC_API_KEY && env.LLM_MODEL ? claudeFromEnv(env as unknown as Record<string, string | undefined>, f) : null;
   return {
+    llm,
+    secrets: [env.ANTHROPIC_API_KEY ?? ""],
     directory: supabaseDirectory(db),
     repo: supabaseRepository(db),
     sentStore: (brandId) => supabaseSentStore({ ...db, brandId }),
@@ -50,8 +54,7 @@ export function depsFromEnv(env: Env, f: typeof fetch, log: (line: string) => vo
 
 /** Sin `ANTHROPIC_API_KEY` o `LLM_MODEL` no hay cliente: el informe sale de la plantilla. */
 export function weeklyDepsFromEnv(env: Env, f: typeof fetch, log: (line: string) => void): WeeklyDeps {
-  const { directory, repo, key, channels } = depsFromEnv(env, f, log);
-  const llm = env.ANTHROPIC_API_KEY && env.LLM_MODEL ? claudeFromEnv(env as unknown as Record<string, string | undefined>, f) : null;
+  const { directory, repo, key, channels, llm } = depsFromEnv(env, f, log);
   return { directory, repo, key, channels, fetch: f, llm, secrets: [env.ANTHROPIC_API_KEY ?? ""], log };
 }
 

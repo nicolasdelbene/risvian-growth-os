@@ -220,6 +220,7 @@ export function Topbar({
   section,
   periodLabel,
   pendingCount,
+  approveHref = "#/bandeja",
   onMenu,
   sidebarHidden = false,
   onShowSidebar,
@@ -228,6 +229,8 @@ export function Topbar({
   section: string;
   periodLabel: string;
   pendingCount: number | null;
+  /** Adónde lleva "Aprobar": la bandeja con el fixture; la Prioridad con recomendaciones reales (spec 020). */
+  approveHref?: string;
   onMenu: () => void;
   /** En escritorio, la barra lateral está oculta por elección de la persona. */
   sidebarHidden?: boolean;
@@ -254,7 +257,7 @@ export function Topbar({
         <a className="btn btn-ghost btn-sm" href="#/informes">
           Ver informe
         </a>
-        <a className="btn btn-dark btn-sm" href="#/bandeja">
+        <a className="btn btn-dark btn-sm" href={approveHref}>
           Aprobar
           {pendingCount ? (
             <span className="btn-count" aria-label={`${pendingCount} pendientes`}>

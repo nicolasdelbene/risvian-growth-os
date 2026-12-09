@@ -375,6 +375,13 @@ a { color: inherit; }
 .btn-signal { background: var(--senal); color: var(--tinta); border-color: var(--senal); padding: 0 8px 0 22px; }
 .btn-signal:hover { transform: translateY(-1px); }
 .btn-arrow { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--tinta); color: var(--senal); }
+/* spec 020: aprobar y rechazar recomendaciones reales en la Prioridad */
+.btn-signal-solid { background: var(--senal); color: var(--tinta); border-color: var(--senal); }
+.btn-signal-solid:hover { transform: translateY(-1px); }
+.btn-on-dark { background: transparent; color: var(--papel); border-color: var(--ceniza); }
+.btn-on-dark:hover { border-color: var(--papel); }
+.rec-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.queue-text .rec-actions { margin-top: 8px; }
 
 /* ---------- chips (008) ---------- */
 .chip-signal {

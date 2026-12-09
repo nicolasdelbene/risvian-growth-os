@@ -4,8 +4,10 @@ set -u
 
 passed=0
 failed=0
-ok() { printf 'PASS %s\n' "$1"; passed=$((passed + 1)); }
-ko() { printf 'FAIL %s\n' "$1"; failed=$((failed + 1)); }
+passed_ids=" "
+failed_ids=" "
+ok() { printf 'PASS %s\n' "$1"; passed=$((passed + 1)); passed_ids="$passed_ids$1 "; }
+ko() { printf 'FAIL %s\n' "$1"; failed=$((failed + 1)); failed_ids="$failed_ids$1 "; }
 ev() { printf '     | %s\n' "$1"; }
 
 # Cada spec suma acá sus chequeos, una función por criterio, y los llama abajo.
@@ -1029,6 +1031,49 @@ s002_test S019-C5 "$S019_TEST" 1 '^C5 '
 s002_test S019-C6 "$S019_TEST" 2 '^C6 '
 s019_c7
 s019_c8
+
+# ---- Spec 020 · agentes conectados al panel ----
+
+S020_DAILY=workers/daily/src/agents.test.ts
+S020_API=workers/api/src/recommendations.test.ts
+
+# C5: render con proveedor falso y, como en 008, ninguna llamada de red fuera de apiProvider.ts y auth/client.ts.
+s020_c5() {
+  local hits
+  hits=$(grep -rnE '\bfetch\(|XMLHttpRequest|new WebSocket|sendBeacon|EventSource' web/src --include='*.ts' --include='*.tsx' | grep -vE '\.test\.tsx?:|^web/src/data/apiProvider\.ts:|^web/src/auth/client\.ts:' || true)
+  if [ -n "$hits" ]; then ko S020-C5; ev "llamadas de red en web/src fuera de apiProvider.ts y auth/client.ts: $hits"; return; fi
+  s008_vitest S020-C5 src/screens/recomendaciones.test.tsx "Prioridad real: principal con evidencia, cola con agente y estado, estado vacío, sin Ejemplo; botones → POST al API y la pantalla muestra lo guardado; fixture igual"
+}
+
+# C6: el contador con recomendaciones reales y, sin cambios, el de 018 en fixture.
+s020_c6() {
+  local out good=1
+  out=$( (s008_vitest S020-C6 src/components/recs-badge.test.tsx "x") 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S020-C6' || { good=0; ev "$out"; }
+  out=$( (s008_vitest S020-C6 src/components/badge.test.tsx "x") 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S020-C6' || { good=0; ev "$out"; }
+  if [ "$good" = 1 ]; then ok S020-C6; ev "modo API: cuenta solo proposed reales (2 de 4), nada antes de cargar; fixture: cuenta las acciones propuestas como en 018"; else ko S020-C6; fi
+}
+
+# C7: ningún hexadecimal fuera de los tokens y los criterios de 003, 008, 010, 011 y 018 pasaron en esta corrida.
+s020_c7() {
+  local out good=1 spec
+  out=$( (s003_c5) 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S003-C5' || { good=0; ev "$out"; }
+  for spec in S003 S008 S010 S011 S018; do
+    case "$failed_ids" in *" $spec-"*) good=0; ev "falló un criterio de $spec en esta corrida";; esac
+    case "$passed_ids" in *" $spec-"*) ;; *) good=0; ev "no corrió ningún criterio de $spec";; esac
+  done
+  if [ "$good" = 1 ]; then ok S020-C7; ev "$(printf '%s\n' "$out" | sed -n 's/^ *| //p'); S003, S008, S010, S011 y S018 en verde en esta corrida"; else ko S020-C7; fi
+}
+
+s002_test S020-C1 "$S020_DAILY" 5 '^C1 '
+s002_test S020-C2 "$S020_DAILY" 2 '^C2 '
+s002_test S020-C3 "$S020_API" 5 '^C3 '
+s002_test S020-C4 "$S020_API" 4 '^C4 '
+s020_c5
+s020_c6
+s020_c7
 
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]
