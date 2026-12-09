@@ -6,7 +6,8 @@ Marcar cada punto después de `scripts/deploy.sh all`. Detalle de cada paso en `
 - [ ] `https://api.risvian.com/api/dashboard` sin sesión responde 401 (no datos).
 - [ ] `https://risvian-daily.nitido-data.workers.dev/health` responde 200 (o el `workers.dev` de la cuenta).
 - [ ] `https://app.risvian.com` abre el panel; la pantalla de acceso pide el token de la marca.
-- [ ] Con el token de una marca, el panel muestra datos reales (los módulos de ejemplo llevan su rótulo).
+- [ ] La migración `0007_purchase_value_and_decided_at.sql` estaba aplicada antes del despliegue.
+- [ ] Con el token de una marca, el panel muestra datos reales: ninguna pantalla lleva el rótulo "Ejemplo"; Paid Growth y Store Conversion muestran sus números o su estado vacío; los módulos y agentes sin implementación dicen "Próximamente".
 - [ ] Recargar una ruta interna del panel no da 404 (vuelve al panel).
 - [ ] `https://api.risvian.com/oauth/tiendanube/callback` sin parámetros responde 400 (enlace inválido), no 404 de Cloudflare ni 500.
 - [ ] `https://api.risvian.com/oauth/tiendanube/start?brand=<uuid de la marca>` redirige al diálogo de Tiendanube; al autorizar, la marca queda con una fila `tiendanube` en `brand_credentials`.
