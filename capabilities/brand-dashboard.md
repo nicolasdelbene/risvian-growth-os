@@ -3,9 +3,12 @@
 ```mermaid
 flowchart TD
   ENV{VITE_API_URL?} -- no --> F[fixtureProvider]
-  ENV -- sí --> AC[pantalla de acceso con token]
-  AC --> API[apiProvider con Bearer]
-  API -- 401 --> AC
+  ENV -- sí --> IN[ingreso por email]
+  IN -- código de respaldo --> AC[pantalla de acceso con token]
+  IN --> SES[sesión y marca elegida]
+  SES --> API[apiProvider con Bearer y brand]
+  AC --> API
+  API -- 401 --> IN
   F --> P[DataProvider]
   API --> P
   PER[filtro de período] --> P
@@ -123,7 +126,7 @@ Evals: S008-C4
 - THEN cada recomendación muestra sus datos con fuente y ventana
 
 ### Requirement: La bandeja solo cambia estados locales y se refleja en la Prioridad
-Aprobar o rechazar una acción propuesta SHALL cambiar su estado solo en memoria, SHALL verse en la cola de la Prioridad de la semana, y ningún archivo de `web/src` salvo `web/src/data/apiProvider.ts` SHALL hacer llamadas de red.
+Aprobar o rechazar una acción propuesta SHALL cambiar su estado solo en memoria, SHALL verse en la cola de la Prioridad de la semana, y ningún archivo de `web/src` salvo `web/src/data/apiProvider.ts` y `web/src/auth/client.ts` SHALL hacer llamadas de red.
 Evals: S008-C5
 
 #### Scenario: Aprobar una propuesta
@@ -175,16 +178,20 @@ Evals: S018-C3
 - THEN el botón "Aprobar" y la bandeja no llevan número AND no aparece "Datos de ejemplo" fuera de las secciones rotuladas
 
 ### Requirement: Lee el API con el token de la marca o, sin API, el fixture
-Con `VITE_API_URL` el panel SHALL pedir los datos al API con el token guardado en `sessionStorage` y SHALL mostrar la pantalla de acceso si no hay token o el API responde 401; ante una falla de red SHALL mostrar el estado de error con reintento; sin `VITE_API_URL` SHALL usar el `fixtureProvider`.
-Evals: S010-C8
+Con `VITE_API_URL` y sin token de marca el panel SHALL mostrar el ingreso por email, con el código de la marca a un clic; con el token guardado en `sessionStorage` SHALL pedir los datos al API y, si el API responde 401, SHALL borrarlo y volver a la pantalla del código; ante una falla de red SHALL mostrar el estado de error con reintento; sin `VITE_API_URL` SHALL usar el `fixtureProvider`.
+Evals: S010-C8, S011-C7
 
 #### Scenario: Token rechazado
-- WHEN el API responde 401
+- WHEN el API responde 401 al token de la marca
 - THEN se borra el token AND se ve la pantalla de acceso con "Ese código no funciona"
 
 #### Scenario: Sin red
 - WHEN el pedido al API falla por red
 - THEN la pantalla muestra el error con "Reintentar"
+
+#### Scenario: Sin token ni sesión
+- WHEN el panel abre con `VITE_API_URL` y nada guardado
+- THEN se ve "Mandame el enlace" AND "Entrar con el código"
 
 ### Requirement: Rotula "Ejemplo" lo que viene marcado como ejemplo
 Las pantallas SHALL mostrar el rótulo "Ejemplo" sobre el contenido marcado `source: "example"` y SHALL no mostrarlo sobre KPIs, serie, alertas ni avisos.

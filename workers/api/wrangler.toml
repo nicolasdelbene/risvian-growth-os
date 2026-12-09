@@ -1,6 +1,9 @@
 # Sin secretos en este archivo. Se cargan con `wrangler secret put <NOMBRE> --config workers/api/wrangler.toml`:
 #   SUPABASE_SERVICE_KEY
+#   SUPABASE_PUBLISHABLE_KEY, AUTH_REDIRECT_URL (spec 011: sin las dos, solo funciona el token por marca)
 # SUPABASE_URL va con `--var SUPABASE_URL:<url>` (lo pasa scripts/deploy.sh desde el entorno).
+# AUTH_REDIRECT_URL es la URL del panel adonde vuelve el enlace del email; tiene que estar en la lista de
+# redirecciones de Supabase Auth.
 name = "risvian-api"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
@@ -16,4 +19,9 @@ zone_name = "risvian.com"
 
 [[routes]]
 pattern = "api.risvian.com/health"
+zone_name = "risvian.com"
+
+# Spec 011: ingreso por enlace al email (/auth/link, /auth/session, /auth/refresh, /auth/logout).
+[[routes]]
+pattern = "api.risvian.com/auth/*"
 zone_name = "risvian.com"

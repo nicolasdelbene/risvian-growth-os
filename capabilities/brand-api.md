@@ -2,13 +2,19 @@
 
 ```mermaid
 flowchart TD
-  P[panel con token] --> W[Worker GET /api/dashboard]
+  P[panel] --> W[Worker GET /api/dashboard y /api/me]
   W --> C{origen permitido?}
   C -- no --> NC[sin Access-Control-Allow-Origin]
-  W --> A{token válido?}
-  A -- no --> E401[401 sin leer datos]
+  W --> F{forma de JWT?}
+  F -- sí --> J[verifyJwt: firma JWKS ES256 o RS256, aud, exp]
+  J -- inválido --> E401[401 sin leer datos]
+  J -- válido --> RB[resolveBrand en brand_members]
+  RB -- marca ajena --> E403[403 sin leer datos]
+  RB --> D[buildDashboard de esa marca]
+  F -- no --> A{token de marca válido?}
+  A -- no --> E401
   A -- sí --> H[hash SHA-256 en brand_access]
-  H --> D[buildDashboard de la marca del token]
+  H --> D
   D --> M[métricas y regla de alertas del núcleo]
   D --> X[contenido de ejemplo marcado source example]
   D --> R[DashboardData]
@@ -82,3 +88,31 @@ Evals: S010-C9
 #### Scenario: Otro origen
 - WHEN un pedido llega con un `Origin` distinto del configurado
 - THEN la respuesta no trae `Access-Control-Allow-Origin`
+
+### Requirement: Verifica el JWT de Supabase con el JWKS del proyecto
+`verifyJwt` SHALL aceptar un JWT firmado con ES256 o RS256 por una clave del JWKS, con `aud` `authenticated` y `exp` futuro, y SHALL rechazar uno vencido, con `aud` incorrecto, con la firma alterada, sin firma con `alg: none` y con HS256.
+Evals: S011-C2
+
+#### Scenario: Firma alterada
+- WHEN se cambia el contenido de un JWT válido sin volver a firmarlo
+- THEN `verifyJwt` lo rechaza por firma
+
+#### Scenario: alg none
+- WHEN llega un JWT con `alg: none` y sin firma
+- THEN `verifyJwt` lo rechaza
+
+### Requirement: Cada persona solo obtiene datos de sus marcas
+Con un JWT válido, `GET /api/dashboard` SHALL resolver la marca con `brand_members` y SHALL responder 403 sin llamar al repositorio de datos cuando la marca pedida en `brand` no es de la persona.
+Evals: S011-C3
+
+#### Scenario: Dos marcas y dos usuarios
+- WHEN el usuario de la marca A pide `?brand=<B>`
+- THEN la respuesta es 403 AND el repositorio no recibió ninguna llamada
+
+### Requirement: El token por marca sigue autenticando como respaldo
+Con el ingreso por email configurado, `GET /api/dashboard` y `GET /api/me` SHALL seguir aceptando el token por marca de la spec 010 y devolviendo solo su marca.
+Evals: S011-C8
+
+#### Scenario: Token de la marca A con login configurado
+- WHEN llega el token de la marca A con `?brand=<B>`
+- THEN la respuesta es 200 con la marca A
