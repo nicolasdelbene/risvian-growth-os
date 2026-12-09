@@ -32,3 +32,8 @@ export const STATUS_LABEL: Record<ActionStatus, string> = {
   rechazado: "Rechazado",
   midiendo: "Midiendo",
 };
+
+/** Contador de la bandeja: solo con acciones reales. En modo API las acciones son de ejemplo y no se cuentan. */
+export function pendingBadge(demo: boolean, actions: ActionItem[]): number | null {
+  return demo ? pending(actions).length : null;
+}

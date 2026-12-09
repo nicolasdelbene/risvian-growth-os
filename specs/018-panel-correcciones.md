@@ -1,7 +1,7 @@
 ---
 spec: 018
 type: feature
-status: aprobada
+status: implementada
 agent: complete-spec
 depends_on: 008, 010
 ---
@@ -39,7 +39,37 @@ Cada uno tiene su chequeo en `evals/run.sh`.
 
 ## Capability changes
 
-Modifica `brand-dashboard` (formato exacto de `capabilities/README.md`).
+### brand-dashboard · DIAGRAM
+
+Diagram: unchanged
+
+### brand-dashboard · ADDED
+
+#### Requirement: "Esta semana" y "Este mes" siguen al día real en modo API
+Con `VITE_API_URL` el panel SHALL calcular "Esta semana" (7 días) y "Este mes" (30 días) hasta el día local de Argentina (UTC−3) que da un reloj inyectado; el fixture SHALL conservar su fecha fija.
+Evals: S018-C2
+
+##### Scenario: Dos fechas distintas
+- WHEN el reloj marca 2027-02-15 15:00 UTC y luego 2027-03-01 01:30 UTC
+- THEN los períodos terminan el 2027-02-15 y el 2027-02-28 AND cubren 7 y 30 días
+
+#### Requirement: Cuenta pendientes solo con acciones reales
+El panel SHALL mostrar el contador "Aprobar N" y la insignia numérica de la bandeja solo con el fixture, y SHALL no mostrarlos en modo API, donde las acciones son de ejemplo.
+Evals: S018-C3
+
+##### Scenario: Modo API
+- WHEN el panel corre con `VITE_API_URL`
+- THEN el botón "Aprobar" y la bandeja no llevan número AND no aparece "Datos de ejemplo" fuera de las secciones rotuladas
+
+## Evidencia
+
+Corrida de `evals/run.sh` en la rama `feat/018-panel-correcciones` (worktree del agente):
+
+- S018-C1: `npm run build`, `typecheck` y `test` de `web/` con código 0; 63 tests.
+- S018-C2: `web/src/data/clock.test.tsx`, reloj inyectado con dos fechas; el fixture sigue en 2026-12-08.
+- S018-C3: `web/src/components/badge.test.tsx`; `pendingBadge(false, …)` es `null`, el fixture cuenta las propuestas.
+- S018-C4: `contract.ts` no ignorado, `data/sent.json` ignorado, S002-C9 pasa con `/data/`.
+- S018-C5: S003-C5 (ningún hexadecimal fuera de los tokens) y los S003, S008 y S010 en la misma suite.
 
 ## Cierre
 

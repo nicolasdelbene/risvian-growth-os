@@ -407,3 +407,9 @@
 **Qué se decide**: el archivo se llama `0006_recommendations.sql` como pide la spec. El script lee la misma ventana que `scripts/weekly.ts` (7 días completos y los 7 previos), usa IA solo si están `ANTHROPIC_API_KEY` y `LLM_MODEL`, y con `--save` exige `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` y `BRAND_ID`, sumadas vacías a `.env.example`.
 **Por qué**: los números siguen a las specs y no al orden de merge: 0003 es de la spec 010, 0005 de la 013 y la spec 011 reserva `0004_brand_members.sql`. Sin credenciales del modelo la spec pide plantilla, no un error.
 **La invalidaría**: que la herramienta de migraciones exija números contiguos.
+
+## 2026-12-08 · [panel] El modo API usa el día local de Argentina y el reloj se inyecta por `AppConfig.clock`
+
+**Qué se decide**: en modo API los períodos terminan en el día UTC−3 del reloj inyectado (por defecto `new Date()`); el fixture sigue con `TODAY` fijo. El contador de pendientes solo existe con el fixture. `.gitignore` ignora `/data/` y no `data/`.
+**Por qué**: las acciones del API son de ejemplo y un número sobre ellas es una cifra falsa; `data/` sin barra inicial ignoraba también `web/src/data/`.
+**La invalidaría**: que el API devuelva acciones reales, o que haya marcas fuera de UTC−3.

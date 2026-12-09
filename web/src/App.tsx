@@ -2,11 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { routeTitle, Sidebar, Topbar } from "./components/Layout.tsx";
 import { PeriodFilter, periodLabel, type PeriodState } from "./components/PeriodFilter.tsx";
 import type { DashboardData } from "./data/contract.ts";
-import { PERIODS } from "./data/periods.ts";
+import { argentinaToday, periodsFor, systemClock, TODAY, type Clock } from "./data/periods.ts";
 import { chooseProvider, clearToken, readToken, saveToken } from "./data/apiProvider.ts";
 import type { DataProvider } from "./data/provider.ts";
 import { activeAlerts } from "./lib/alerts.ts";
-import { applyDecisions, decide, pending, undo, type Decision, type Decisions } from "./lib/queue.ts";
+import { applyDecisions, decide, pendingBadge, undo, type Decision, type Decisions } from "./lib/queue.ts";
 import { parseRoute, type Route } from "./lib/routes.ts";
 import { useDashboard, type Load } from "./lib/useDashboard.ts";
 import { AccesoView, type AccessError } from "./screens/Acceso.tsx";
@@ -107,6 +107,8 @@ export interface AppConfig {
   fetch?: typeof fetch;
   /** Dónde se recuerda si la barra lateral está oculta: `localStorage` en el navegador. */
   prefs?: Prefs | null;
+  /** Reloj del modo API; por defecto, el del navegador. El fixture ignora el reloj y usa su fecha fija. */
+  clock?: Clock;
 }
 
 /** Con API y sin token muestra la pantalla de acceso; un 401 borra el token y vuelve a ella. */
@@ -137,6 +139,7 @@ export function App({ config }: { config: AppConfig }) {
       key={token ?? "fixture"}
       provider={provider}
       demo={mode === "fixture"}
+      today={mode === "fixture" ? TODAY : argentinaToday(config.clock ?? systemClock)}
       prefs={config.prefs === undefined ? browserPrefs() : config.prefs}
       onUnauthorized={() => {
         clearToken(config.storage);
@@ -151,11 +154,13 @@ function Panel({
   provider,
   onUnauthorized,
   demo,
+  today,
   prefs,
 }: {
   provider: DataProvider;
   onUnauthorized: () => void;
   demo: boolean;
+  today: string;
   prefs: Prefs | null;
 }) {
   const [sidebarHidden, setSidebarHidden] = useState(() => readSidebarHidden(prefs));
@@ -167,7 +172,7 @@ function Panel({
     [prefs],
   );
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash));
-  const [period, setPeriod] = useState<PeriodState>({ id: "semana", range: PERIODS.semana.range });
+  const [period, setPeriod] = useState<PeriodState>({ id: "semana", range: periodsFor(today).semana.range });
   const [decisions, setDecisions] = useState<Decisions>({});
   const [menuOpen, setMenuOpen] = useState(false);
   const { state: loaded, retry } = useDashboard(provider, BRAND_ID, period.range);
@@ -201,7 +206,7 @@ function Panel({
     [ready],
   );
   const onUndo = useCallback((id: string) => setDecisions((prev) => undo(prev, id)), []);
-  const pendingCount = ready ? pending(ready.actions).length : null;
+  const pendingCount = ready ? pendingBadge(demo, ready.actions) : null;
 
   return (
     <div className="shell" data-sidebar={sidebarHidden ? "oculto" : "visible"}>
@@ -230,7 +235,7 @@ function Panel({
         />
         <main id="contenido" className="main" tabIndex={-1}>
           <div className="container">
-            <PeriodFilter value={period} onChange={setPeriod} />
+            <PeriodFilter value={period} onChange={setPeriod} today={today} demo={demo} />
             <Screen route={route} state={state} onRetry={retry} decisions={decisions} onDecide={onDecide} onUndo={onUndo} />
           </div>
         </main>

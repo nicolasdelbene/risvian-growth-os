@@ -91,12 +91,12 @@ s002_c1() {
 
 s002_c9() {
   local good=1 v
-  grep -qxF 'data/' .gitignore || { good=0; ev "data/ no está en .gitignore"; }
+  grep -qxF '/data/' .gitignore || { good=0; ev "/data/ no está en .gitignore"; }
   for v in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID RESEND_API_KEY EMAIL_FROM EMAIL_TO; do
     grep -qE "^$v=\$" .env.example 2>/dev/null || { good=0; ev "falta $v en .env.example"; }
   done
   git check-ignore -q data/sent.json || { good=0; ev "data/sent.json no queda ignorado"; }
-  if [ "$good" = 1 ]; then ok S002-C9; ev "data/ ignorado y 5 variables en .env.example"; else ko S002-C9; fi
+  if [ "$good" = 1 ]; then ok S002-C9; ev "/data/ ignorado y 5 variables en .env.example"; else ko S002-C9; fi
 }
 
 s002_c1
@@ -795,6 +795,37 @@ s002_test S014-C6 src/repo/recommendations.test.ts 2 '^C6 '
 s014_c7
 s014_c8
 s014_c9
+
+# Spec 018: correcciones del panel con datos reales.
+s018_c1() {
+  local out bad=0 s
+  s003_web || { ko S018-C1; ev "no se pudo instalar web/node_modules"; return; }
+  for s in build typecheck test; do
+    if ! out=$(cd web && npm run "$s" 2>&1); then bad=1; ev "npm run $s falló: $out"; fi
+  done
+  if [ "$bad" = 0 ]; then ok S018-C1; ev "web/: build, typecheck y test exit 0; $(printf '%s\n' "$out" | grep -E '^ +Tests ' | tr -s ' ')"; else ko S018-C1; fi
+}
+s018_c4() {
+  local good=1
+  if git check-ignore -q web/src/data/contract.ts; then good=0; ev "web/src/data/contract.ts queda ignorado"; fi
+  git check-ignore -q data/sent.json || { good=0; ev "data/sent.json no queda ignorado"; }
+  [ -z "$(git ls-files --others --exclude-standard web/src/data)" ] || { good=0; ev "hay archivos sin versionar en web/src/data"; }
+  # S002-C9 sigue verificando el estado ignorado (sub-shell: no suma a los contadores).
+  ( s002_c9 ) 2>&1 | grep -q '^PASS S002-C9' || { good=0; ev "S002-C9 no pasa"; }
+  if [ "$good" = 1 ]; then ok S018-C4; ev "contract.ts no ignorado, data/sent.json ignorado, web/src/data completo en git"; else ko S018-C4; fi
+}
+# C5: ningún hexadecimal fuera de los tokens y los criterios de 003, 008 y 010 corren en esta misma suite.
+s018_c5() {
+  local out
+  out=$( (s003_c5) 2>&1 )
+  if printf '%s\n' "$out" | grep -q '^PASS S003-C5'; then ok S018-C5; ev "$(printf '%s\n' "$out" | sed -n 's/^ *| //p'); los S003-*, S008-* y S010-* corren en esta misma suite"
+  else ko S018-C5; ev "$out"; fi
+}
+s018_c1
+s008_vitest S018-C2 src/data/clock.test.tsx "reloj inyectado: semana y mes de 7 y 30 días con dos fechas, fixture estable"
+s008_vitest S018-C3 src/components/badge.test.tsx "sin contador ni insignia en modo API; con contador en fixture"
+s018_c4
+s018_c5
 
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]
