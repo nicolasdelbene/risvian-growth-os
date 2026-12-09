@@ -24,7 +24,7 @@ Documentación de Cloudflare consultada: `docs/research/2026-12-08-cloudflare-wo
 
 ## 2. Base de datos
 
-Aplicar las migraciones de `db/migrations/` en orden (`0001_init.sql`, `0002_credentials_and_sent.sql`, `0003_brand_access.sql`) en el SQL editor de Supabase o con `supabase db push`. Anotar la URL del proyecto (`SUPABASE_URL`) y la clave de servicio.
+Aplicar las migraciones de `db/migrations/` en orden (`0001_init.sql`, `0002_credentials_and_sent.sql`, `0003_brand_access.sql`, …; los agentes del proceso diario y las rutas `/api/recommendations` necesitan `0006_recommendations.sql`) en el SQL editor de Supabase o con `supabase db push`. Anotar la URL del proyecto (`SUPABASE_URL`) y la clave de servicio.
 
 ## 3. Secretos
 
@@ -39,7 +39,7 @@ Se cargan una vez por Worker, con `wrangler secret put <NOMBRE> --config <archiv
 | daily | CRED_ENC_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`); la misma con la que se cifran las credenciales de las marcas |
 | daily | TELEGRAM_BOT_TOKEN | @BotFather en Telegram |
 | daily | RESEND_API_KEY | panel de Resend, API Keys |
-| daily | ANTHROPIC_API_KEY | consola de Anthropic, API Keys (informe semanal con IA; sin ella usa la plantilla) |
+| daily | ANTHROPIC_API_KEY | consola de Anthropic, API Keys (informe semanal y redacción de los agentes del proceso diario con IA; sin ella usan la plantilla) |
 | tiendanube | TN_CLIENT_ID | portal de socios de Tiendanube, datos de la app |
 | tiendanube | TN_CLIENT_SECRET | portal de socios de Tiendanube, datos de la app |
 | tiendanube | TOKEN_ENC_KEY | la misma clave de 32 bytes en base64 que `CRED_ENC_KEY` de `daily` (el proceso diario descifra lo que guarda este Worker) |

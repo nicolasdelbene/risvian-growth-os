@@ -27,6 +27,8 @@ flowchart TD
   FX[fixtureProvider sin VITE_API_URL] --> BD
   BD --> WEB[panel web en web/]
   WEB --> INB[bandeja: decisiones solo en memoria]
+  WEB --> PRI[Prioridad: recomendaciones reales, aprobar o rechazar]
+  PRI --> BA
   CRON[cron diario 11:00 UTC] --> DR[daily-run]
   DR --> DC
   DR --> AL
@@ -34,10 +36,12 @@ flowchart TD
   DR --> BS
   DC --> AA[ads-analyst]
   AA --> LLM
-  AA -. guarda si se pide .-> BS
-  DC --> SA[store-analyst]
-  SA --> LLM
-  SA -. guarda si se pide .-> BS
+  AA -- guarda propuestas --> BS
+  DC --> STA[store-analyst]
+  STA --> LLM
+  STA -- guarda propuestas --> BS
+  DR -- después del aviso --> AA
+  DR -- después del aviso --> STA
   CRONW[cron lunes 11:00 UTC] --> WR
   WR --> BS
 ```
@@ -150,11 +154,12 @@ IA: `ANTHROPIC_API_KEY` + `LLM_MODEL` (opcional `LLM_MAX_TOKENS`). El modelo nun
 
 Cloudflare Worker con dos crons: `0 11 * * *` (diario) y `0 11 * * MON` (semanal; en Cloudflare el `1` es domingo). `scheduled` pasa `event.cron` a `runScheduled`, que elige con `pickJob`; un cron desconocido solo deja una línea en el log.
 
-Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados y entrega el aviso por los canales de `brands.notify`. Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
+Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credenciales, corre `syncBrand`, detecta gasto sin compras sobre los días completos guardados, entrega el aviso por los canales de `brands.notify` y después corre los agentes (spec 020). Orquesta piezas de `src/`; `fetch`, reloj, base y estado de enviados se inyectan. Sin despliegue, migración 0002 sin aplicar.
 
 | Pieza | Ruta |
 |---|---|
-| Orquestación por marca (`runAllBrands`, `redact`) | `workers/daily/src/run.ts` |
+| Orquestación por marca (`runAllBrands`, `redact`; resultado `agents` por agente) | `workers/daily/src/run.ts` |
+| Paso de agentes (`runAgents`, `agentWindow`: 30 días hasta el día anterior; uno aislado del otro) | `workers/daily/src/agents.ts` |
 | `loadBrandCredentials` (descifra con el módulo común `src/crypto/credentials.ts`) | `workers/daily/src/credentials.ts` |
 | Lecturas de servicio que cruzan marcas (`BrandDirectory`: marcas activas, credenciales, estado) | `workers/daily/src/directory.ts` |
 | `supabaseSentStore` sobre `sent_alerts` (hash SHA-256 con Web Crypto) | `workers/daily/src/store.ts` |
@@ -168,6 +173,8 @@ Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credencial
 | Configuración de ejemplo sin valores | `workers/daily/wrangler.toml` |
 
 Semanal (lunes 11:00 UTC): para cada marca activa, la semana lunes a domingo anterior en UTC, clave `week_start` (el lunes). Si `reports` ya tiene la fila `skipped` o con `sent_at`, no hace nada; si está guardada sin `sent_at`, reenvía ese texto. Si no hay fila: `syncBrand` propio (el domingo se completa en la corrida diaria de la misma hora), `weeklyFacts` sobre lo guardado; ventas cobradas y gasto en cero dejan `status = 'skipped'` sin envío; si no, `weeklyReport` con `claudeFromEnv` (o `templateReport` sin `ANTHROPIC_API_KEY`/`LLM_MODEL`), guarda `status = 'generated'`, `source` `ai`/`template`, `facts` = `WeeklyFacts` sin formato, y entrega con `deliver`; `sent_at` es el estado de enviado (no usa `sent_alerts`). Una marca con sincronización fallida queda `error` en el resultado, el log y `sync_runs`, sin informe. Migración 0005 sin aplicar.
+
+Agentes (spec 020): el Analista de Ads corre si Meta se leyó bien en la corrida; el de tienda, si Tiendanube se leyó bien. Guardan con `saveRecommendations` (una fila por regla, ventana y sujeto: correr dos veces el mismo día no duplica ni pisa una decisión). Redactan con `claudeFromEnv` si hay `ANTHROPIC_API_KEY` y `LLM_MODEL`; si no, plantilla. Un agente que falla deja `error` en su resultado y en el log, redactado; el otro y el aviso siguen. Tests: `workers/daily/src/agents.test.ts`.
 
 Error de autorización: los conectores lanzan `HttpError` con el estado (`src/connectors/http.ts`); 401 y 403 marcan la credencial `needs_reconnect` y mandan un aviso de reconexión por día. `sync_runs` queda `error` igual.
 
@@ -218,6 +225,22 @@ Worker que devuelve el `DashboardData` de una marca calculado con el núcleo. Fu
 
 Variables del Worker: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `ALLOWED_ORIGIN`, solo como secretos de Wrangler. Tests: `node --experimental-strip-types --test workers/api/`.
 
+### Recomendaciones de los agentes (spec 020)
+
+La marca sale siempre del acceso: token de la marca, o sesión con `brand` elegida entre las de `brand_members` (ajena: 403). Sin acceso, 401. Nunca llama a Meta ni a Tiendanube: solo lee y cambia `recommendations`. Requiere la migración 0006 aplicada.
+
+- `GET /api/recommendations[?status=proposed|approved|rejected]`: `{ recommendations: RecommendationRecord[] }`, solo las de la ventana más reciente de cada agente, ordenadas por prioridad, agente (Ads primero) e id. Otro `status`, 400.
+- `POST /api/recommendations/:id` con `{status: "approved"|"rejected"}` (id con `encodeURIComponent`): 200 `{recommendation}`; 409 `{error, recommendation}` si ya no está `proposed`; 404 si el id no es de la marca; 400 con otro cuerpo. En Supabase es un único `PATCH` filtrado por `status=eq.proposed`.
+- El dashboard del API deja "activo" solo a `analista-ads` y `analista-tienda`; los otros agentes van `proximamente` (el Creativo, "Después del curso"), todos con `source: "example"`.
+
+| Pieza | Ruta |
+|---|---|
+| Lo vigente, orden y validación del id (`currentRecommendations`, `sortRecommendations`, `AGENT_ORDER`, `parseRecommendationId`) | `workers/api/src/recommendations.ts` |
+| Rutas | `workers/api/src/index.ts` |
+| `Repository.decideRecommendation` (memoria y PostgREST) | `src/repo/{repository,memory,supabase}.ts` |
+| Tests (prefijo del criterio de 020) | `workers/api/src/recommendations.test.ts` |
+| Servidor local: corre los dos agentes sobre la marca sintética al arrancar | `workers/api/scripts/dev-server.ts` |
+
 ### Ingreso por enlace al email (spec 011)
 
 Supabase Auth con enlace mágico y PKCE. El navegador habla solo con el Worker; el Worker llama a Supabase Auth con `SUPABASE_PUBLISHABLE_KEY` y lee `invites`/`brand_members` con la clave de servicio. Sin `SUPABASE_PUBLISHABLE_KEY` y `AUTH_REDIRECT_URL` las rutas `/auth/*` dan 404 y solo funciona el token por marca. Sin despliegue: activar Auth, cargar la URL de redirección, aplicar la 0004 y la primera invitación los hace una persona. Fuentes de cada endpoint y puntos abiertos: `docs/research/2026-12-08-supabase-auth-otp-pkce-jwks.md`.
@@ -248,9 +271,11 @@ Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `D
 
 Barra lateral fija; en escritorio la persona la oculta o la muestra y la elección queda en `localStorage` (`risvian.sidebar`); bajo 1024 px es un menú desplegable.
 
-Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas. Con el fixture los períodos terminan en `TODAY` (2026-12-08); con el API terminan en el día local de Argentina que da el reloj inyectado (`AppConfig.clock`, por defecto el del navegador). El contador "Aprobar N" y la insignia de la bandeja existen solo con el fixture (`pendingBadge` en `web/src/lib/queue.ts`).
+Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la semana (`#/prioridad`, entrada), Resumen, Informes, un módulo por ruta (`#/modulos/<id>`: Paid Growth y Store Conversion activos, los otros 6 con pantalla de módulo no disponible), Agentes (lista y `#/agentes/<id>`), Bandeja de aprobaciones, Alertas e Historial. Cada una con estados cargando, vacío y error. Encabezado con ruta y filtro de período (Esta semana, Este mes, Elegir período) común a todas. Con el fixture los períodos terminan en `TODAY` (2026-12-08); con el API terminan en el día local de Argentina que da el reloj inyectado (`AppConfig.clock`, por defecto el del navegador). El contador "Aprobar N" (`pendingBadge` en `web/src/lib/queue.ts`): con el fixture cuenta las acciones propuestas y lleva a la bandeja; en modo API cuenta las recomendaciones reales `proposed` y lleva a la Prioridad. La insignia de la bandeja lleva número solo con el fixture.
 
-La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. Los únicos archivos de `web/src` que hacen llamadas de red son `web/src/data/apiProvider.ts` y `web/src/auth/client.ts`, y los dos hablan solo con el Worker.
+Prioridad en modo API (spec 020): recomendaciones reales de `GET /api/recommendations` (`useRecommendations`, una carga por panel). La principal es la primera `proposed` en el orden del API, con su evidencia y su agente; la cola trae las demás con agente y estado; Aprobar/Rechazar hacen `POST` y la pantalla muestra el estado que devolvió la base. Sin rótulo "Ejemplo" en esas secciones; sin recomendaciones, "Todavía no hay recomendaciones esta semana". Con el fixture, la Prioridad de ejemplo de siempre.
+
+La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. Los únicos archivos de `web/src` que hacen llamadas de red son `web/src/data/apiProvider.ts` (datos y recomendaciones) y `web/src/auth/client.ts`, y los dos hablan solo con el Worker.
 
 | Pieza | Ruta |
 |---|---|
@@ -262,6 +287,9 @@ La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memori
 | Pantallas de ingreso, "Entrando…" y selector de marca | `web/src/screens/Ingreso.tsx` |
 | Tests del ingreso (render de estados y flujo con fetch falso) | `web/src/auth/ingreso.test.tsx` |
 | Rótulo "Ejemplo" (`ExampleNote`, `isExample`) | `web/src/components/ExampleNote.tsx` |
+| Recomendaciones reales: tipos del API, traducción al panel (`toAgentRec`), principal, textos del estado vacío | `web/src/data/recommendations.ts` |
+| Cliente de recomendaciones (`createRecommendationsClient`) | `web/src/data/apiProvider.ts` |
+| Carga y decisiones (`useRecommendations`) | `web/src/lib/useRecommendations.ts` |
 | Capturas del modo API (acceso, rechazo, datos sintéticos del servidor local) | `docs/screens/api-*.png`, `docs/screens/overflow-api.json`, `web/scripts/capture-api.mjs` |
 | Serie sintética y agregados por rango (el papel de la API) | `web/src/data/series.ts` |
 | Contenido sintético de módulos, agentes, acciones e informes | `web/src/data/content.ts` |

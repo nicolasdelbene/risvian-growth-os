@@ -547,3 +547,52 @@
 **Qué se decide**: no se implementan, por falta de datos en la base: conversión por visitas y abandono de checkout (visitas y carritos), productos sin stock o más vendidos (líneas de pedido), clientes recurrentes (datos de clientes) y la tasa de pendientes por medio de pago (el pedido normalizado no trae el medio). ❓ Cada una espera la spec que sume ese dato a la base; la abre la persona.
 **Por qué**: la spec prohíbe inventarlas sobre datos que no hay.
 **La invalidaría**: que un conector sume esos datos a los tipos normalizados.
+
+## 2026-12-09 · [panel-agentes] Los agentes corren en el diario después del aviso y solo con lectura fresca de su fuente
+
+**Qué se decide**: en `workers/daily`, por marca, el paso de agentes (`runAgents`, `workers/daily/src/agents.ts`) corre después del aviso de gasto sin compras, sobre la ventana `hoy − 30` a `hoy − 1` (UTC). El Analista de Ads corre solo si Meta se leyó bien en esa corrida; el de tienda, solo si Tiendanube se leyó bien. Cada agente va en su propio `try`: su error queda en `BrandResult.agents` (`error`) y en `error`, redactado, y el otro agente sigue. Redactan con el `LlmClient` de `ANTHROPIC_API_KEY` + `LLM_MODEL`; sin ellas, plantilla.
+**Por qué**: correr después del aviso garantiza que una falla de un agente no lo frene (criterio 1). Sin lectura fresca, los datos guardados son de otro día y el agente propondría sobre información vieja; es el mismo criterio que ya usa la alerta.
+**La invalidaría**: que la persona quiera recomendaciones aunque la lectura del día falle, o que los agentes pasen a correr en su propio cron.
+
+## 2026-12-09 · [panel-agentes] `GET /api/recommendations` devuelve las filas guardadas, solo las de la ventana más reciente de cada agente
+
+**Qué se decide**: la respuesta es `{ "recommendations": RecommendationRecord[] }`, con los campos y el vocabulario de la base (`agent: "ads-analyst"`, `status: "proposed"`, unidades `ARS`, `%`, `x`, `pedidos`…), sin `brand_id`. Solo van las de la ventana (`window_start`) más reciente de cada agente; las anteriores quedan en la base como historia. `?status=` filtra (`proposed|approved|rejected`; otro valor, 400). El orden lo pone el API (`sortRecommendations`). El panel traduce a su contrato en `web/src/data/recommendations.ts` (`toAgentRec`).
+**Por qué**: un solo vocabulario entre base, API y spec (`POST` usa `approved|rejected`); la traducción a la vista vive en un solo archivo del panel. Como el diario corre todos los días con una ventana nueva, sin filtrar por la ventana vigente el panel acumularía una copia del mismo hallazgo por día.
+**La invalidaría**: que el panel necesite el historial de recomendaciones (otra ruta o un parámetro de ventana).
+
+## 2026-12-09 · [panel-agentes] La recomendación principal es la primera propuesta por prioridad, con Ads antes que tienda en el empate
+
+**Qué se decide**: el API ordena por `priority` ascendente, luego por agente (`ads-analyst` antes que `store-analyst`, `AGENT_ORDER` en `workers/api/src/recommendations.ts`), luego por `id`. "Prioridad de la semana" muestra la primera `proposed` de ese orden; la cola muestra todas las demás vigentes, con su agente y su estado. Si ninguna queda `proposed`, la tarjeta dice "No queda nada por revisar" y no hay botones.
+**Por qué**: la prioridad la pone cada agente para sus propias recomendaciones (1..n), así que los dos traen una "1". En el empate gana Ads porque sus hallazgos son plata que se gasta cada día que pasa; los de tienda son pedidos que ya ocurrieron. El desempate por `id` hace el orden estable entre corridas.
+**La invalidaría**: que la persona, con datos reales, quiera otro criterio (por ejemplo, el monto en juego), o que un orquestador priorice entre agentes.
+
+## 2026-12-09 · [panel-agentes] Sin recomendaciones, la Prioridad dice "Todavía no hay recomendaciones esta semana" y no inventa nada
+
+**Qué se decide**: en modo API con la lista vacía, la Prioridad muestra el estado vacío con el título "Todavía no hay recomendaciones esta semana" y el texto "Los agentes revisan tus datos todos los días a las 8 (hora de Argentina). Cuando encuentren algo para hacer, lo vas a ver acá con el dato que lo respalda." (`EMPTY_TITLE`, `EMPTY_TEXT`). Sin tarjeta "Hacer primero", sin cola y sin rótulo "Ejemplo"; los KPIs del período siguen debajo. El encabezado muestra la ventana de la principal en lugar de la semana de ejemplo.
+**Por qué**: la spec pide un estado vacío claro sin contenido inventado; la hora sale del cron diario (`0 11 * * *` UTC = 8:00 en Argentina).
+**La invalidaría**: que cambie el horario del cron o que los agentes corran por marca a otra hora.
+
+## 2026-12-09 · [panel-agentes] Aprobar o rechazar muestra el estado que devuelve la base; un 409 trae el estado actual
+
+**Qué se decide**: `POST /api/recommendations/:id` responde 200 `{recommendation}`, 409 `{error, recommendation}` con la fila tal como está, 404 si el id no es de la marca del acceso y 400 si el cuerpo no es `{status: "approved"|"rejected"}`. En Supabase la transición es un único `PATCH … &status=eq.proposed` (atómico). El panel reemplaza la recomendación con la que devolvió el API, también en el 409; un error de red o del servidor deja la lista como estaba y avisa "No pudimos guardar tu decisión. Probá de nuevo." No hay "Deshacer": la base solo acepta transiciones desde `proposed`.
+**Por qué**: si dos personas deciden la misma recomendación, la pantalla tiene que mostrar lo que quedó guardado, no lo que se tocó. Volver a `proposed` contradice la regla de la spec.
+**La invalidaría**: que se quiera deshacer una decisión; entonces hace falta una transición nueva en la spec.
+
+## 2026-12-09 · [panel-agentes] En modo API "Aprobar N" lleva a la Prioridad y la bandeja sigue sin número
+
+**Qué se decide**: en modo API el contador del botón "Aprobar" cuenta las recomendaciones reales `proposed` (`pendingBadge(demo, actions, real)`) y el botón lleva a `#/prioridad`, donde están los botones reales. La insignia de la Bandeja de aprobaciones sigue sin número, porque la bandeja sigue mostrando acciones de ejemplo. Mientras las recomendaciones no llegaron, no hay número. El fixture queda igual: cuenta acciones y lleva a la bandeja.
+**Por qué**: un contador real que lleve a una pantalla de ejemplo confundiría; la spec deja la bandeja fuera de alcance.
+**Reemplaza a**: lo que la spec 018 decía del modo API ("no se muestra contador; el botón Aprobar lleva a la bandeja").
+**La invalidaría**: que la bandeja pase a mostrar las recomendaciones reales.
+
+## 2026-12-09 · [panel-agentes] El API marca "proximamente" a los agentes sin implementación
+
+**Qué se decide**: en modo API, `buildDashboard` deja con `status: "activo"` solo a `analista-ads` y `analista-tienda` (`REAL_AGENTS`); los demás que el contenido marca activos pasan a `proximamente`, y el Creativo sigue "Después del curso". `AgentStatus` suma `proximamente` y la vista lo rotula "Próximamente". Todos siguen con `source: "example"`, porque el detalle de cada agente (qué hizo, fuentes, recomendaciones de su vista) sigue siendo de ejemplo. El fixture no cambia.
+**Por qué**: la spec pide que solo los dos agentes reales aparezcan activos; el contenido de sus vistas de detalle no está en el alcance.
+**La invalidaría**: que la vista de cada agente pase a leer sus recomendaciones reales.
+
+## 2026-12-09 · [panel-agentes] ❓ Un hallazgo que sigue vigente vuelve a aparecer como propuesto al día siguiente
+
+**Qué se decide**: se deja como está y se marca abierto. La clave de idempotencia es `(marca, regla, inicio de ventana, sujeto)` y la ventana se corre un día por corrida, así que si una campaña sigue gastando sin vender, mañana hay una fila nueva `proposed` con otra ventana, aunque hoy la persona la haya aprobado o rechazado; la decisión de hoy queda en la base, fuera de la vista vigente. ❓ Lo decide la persona: (a) dejarlo así (cada día es una propuesta nueva); (b) anclar la ventana a la semana (una por semana, "Prioridad de la semana"); (c) no volver a proponer `(regla, sujeto)` decididos en los últimos N días. Quien lo cierra: Nicolás, antes de usarlo con una marca real.
+**Por qué**: la spec fija la ventana "últimos 30 días hasta el día anterior" y la idempotencia por ventana; cualquiera de (b) o (c) es una regla nueva, fuera de alcance.
+**La invalidaría**: la decisión de la persona sobre (a), (b) o (c).
