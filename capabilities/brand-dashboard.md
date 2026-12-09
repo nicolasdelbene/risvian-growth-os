@@ -18,12 +18,14 @@ flowchart TD
   RC --> PR
   PR -- Aprobar o Rechazar --> API
   D --> R[Resumen, Alertas, Historial]
-  D --> M[Módulos activos y no disponibles]
+  D --> M[Módulos: datos reales, estados vacíos y catálogo Próximamente]
   D --> AG[Agentes y su evidencia]
   D --> B[Bandeja de aprobaciones]
-  D --> EX[rótulo Ejemplo en lo marcado example]
-  B --> Q[decisiones en memoria]
+  B -- modo API: Aprobar o Rechazar --> API
+  RC --> B
+  B -- fixture --> Q[decisiones en memoria]
   Q --> PR
+  D --> EX[rótulo Ejemplo solo en lo marcado example]
   T[tokens.css] --> PR
 ```
 
@@ -201,12 +203,12 @@ Evals: S010-C8, S011-C7
 - THEN se ve "Mandame el enlace" AND "Entrar con el código"
 
 ### Requirement: Rotula "Ejemplo" lo que viene marcado como ejemplo
-Las pantallas SHALL mostrar el rótulo "Ejemplo" sobre el contenido marcado `source: "example"` y SHALL no mostrarlo sobre KPIs, serie, alertas ni avisos; en modo API la Prioridad y su cola SHALL no llevarlo, porque salen de las recomendaciones reales.
-Evals: S010-C5, S020-C5
+Las pantallas SHALL mostrar el rótulo "Ejemplo" solo sobre contenido marcado `source: "example"`; en modo API nada viene marcado y ninguna pantalla SHALL mostrarlo, y con una marca sin datos ninguna pantalla SHALL mostrar textos del contenido de ejemplo; el fixture SHALL no llevar el rótulo.
+Evals: S010-C5, S020-C5, S021-C9
 
 #### Scenario: Panel con datos del API
-- WHEN se abren Informes, un módulo activo, Agentes o la Bandeja con datos del Worker
-- THEN se ve "Ejemplo" AND Resumen, Alertas e Historial no lo muestran AND la Prioridad con recomendaciones reales tampoco
+- WHEN se abren Prioridad, Informes, los módulos, Agentes y la Bandeja con datos del Worker
+- THEN ninguna muestra "Ejemplo" AND los módulos y agentes sin implementación muestran "Próximamente" sin cifras
 
 ### Requirement: El bundle no lleva claves
 El build de `web/`, con y sin `VITE_API_URL`, SHALL no contener `SUPABASE_SERVICE_KEY` ni valores con forma de clave aunque la variable esté en el entorno del build.
@@ -227,3 +229,23 @@ Evals: S020-C5
 #### Scenario: Sin recomendaciones
 - WHEN el API devuelve la lista vacía
 - THEN se ve "Todavía no hay recomendaciones esta semana" AND no se ve "Hacer primero" ni el rótulo "Ejemplo"
+
+### Requirement: Paid Growth y Store Conversion muestran los datos reales o su estado vacío
+En modo API, Paid Growth SHALL mostrar los KPIs y las campañas en el orden del API con su marca (`sin-compras`, `retorno-bajo`), "—" sin costo por compra y "Sin dato" sin retorno medido; Store Conversion SHALL mostrar sus KPIs y, sin embudo, "Todavía no medimos visitas: falta conectar la analítica de la tienda"; un bloque vacío SHALL mostrar su estado vacío sin tarjetas de indicadores.
+Evals: S021-C5, S021-C6
+
+#### Scenario: Datos reales
+- WHEN se abren los dos módulos con campañas y pedidos de la marca
+- THEN no se ve "Ejemplo" AND las campañas salen de más a menos retorno con sus marcas AND se ve el texto del embudo sin medir
+
+#### Scenario: Rango sin filas
+- WHEN el período no tiene anuncios ni pedidos
+- THEN se ven "Todavía no hay anuncios en este período" y "Todavía no hay pedidos en este período" AND ninguna tarjeta de indicador
+
+### Requirement: En modo API la bandeja decide con el API
+En modo API la bandeja SHALL mostrar las recomendaciones reales como acciones, Aprobar y Rechazar SHALL llamar a `POST /api/recommendations/:id`, el estado que devolvió el API SHALL reemplazar al cargado y no SHALL ofrecer "Deshacer"; sin recomendaciones SHALL mostrar "Todavía no hay recomendaciones esta semana".
+Evals: S021-C10
+
+#### Scenario: Aprobar desde la bandeja
+- WHEN se aprueba una recomendación propuesta en la bandeja
+- THEN se pide `approved` al API AND la bandeja la cuenta entre las decididas sin "Deshacer"

@@ -17,13 +17,17 @@ flowchart TD
   H --> MB
   MB --> D[buildDashboard de esa marca]
   D --> M[métricas y regla de alertas del núcleo]
-  D --> X[contenido de ejemplo marcado source example]
-  D --> R[DashboardData]
+  D --> PS[Paid Growth y Store Conversion sobre ad_days y orders]
+  PS --> EMPTY{rango con filas?}
+  EMPTY -- no --> VAC[bloque vacío con su motivo]
+  D --> BC[bandeja, agentes e informes desde recommendations y reports]
+  D --> CAT[catálogo de módulos y agentes sin cifras]
+  D --> R[DashboardData sin nada marcado example]
   MB --> RL[recomendaciones vigentes de esa marca]
   MB --> DEC{id de esa marca y proposed?}
   DEC -- no es de la marca --> E404[404]
   DEC -- ya decidida --> E409[409 con el estado actual]
-  DEC -- sí --> UP[approved o rejected, sin llamar a Meta ni a Tiendanube]
+  DEC -- sí --> UP[approved o rejected con decided_at, sin llamar a Meta ni a Tiendanube]
 ```
 
 ## Purpose
@@ -70,14 +74,6 @@ Evals: S010-C4
 #### Scenario: Sin gasto ni período anterior
 - WHEN no hubo gasto ni compras y el período anterior está vacío
 - THEN eficiencia y costo por compra valen `null` AND las variaciones son `null`
-
-### Requirement: Marca como ejemplo lo que no sale de datos reales
-El Worker SHALL devolver módulos, agentes, acciones, prioridad, informes, Paid Growth y Store Conversion con `source: "example"`, y KPIs, serie, alertas y avisos sin esa marca.
-Evals: S010-C5
-
-#### Scenario: Respuesta del API
-- WHEN se arma el panel de una marca
-- THEN cada agente lleva `source: "example"` AND ningún KPI la lleva
 
 ### Requirement: Sin token válido responde 401 sin leer datos
 `GET /api/dashboard` SHALL responder 401 sin llamar al repositorio de datos cuando falta la cabecera, no tiene forma de token o el token no es válido.
@@ -158,3 +154,63 @@ Evals: S020-C3
 #### Scenario: Panel de una marca
 - WHEN se arma el panel de una marca
 - THEN los agentes activos son solo el Analista de Ads y el Analista de tienda AND el Estratega figura `proximamente`
+
+### Requirement: No devuelve contenido de ejemplo como dato de la marca
+`buildDashboard` SHALL no marcar nada con `source: "example"`, SHALL devolver `priority: null`, SHALL armar acciones, agentes e informes desde las recomendaciones y los informes guardados de la marca, y SHALL devolver los módulos y agentes sin implementación como catálogo "proximamente" (el Creativo "despues-del-curso") sin corrida, sin "qué hizo" y sin recomendaciones; una marca sin datos SHALL no recibir ninguna cadena del contenido de ejemplo.
+Evals: S010-C5, S021-C9
+
+#### Scenario: Marca sin datos
+- WHEN se arma el panel de una marca sin pedidos, anuncios, recomendaciones ni informes
+- THEN la respuesta no contiene ningún título, texto ni nombre de campaña del contenido de ejemplo AND acciones e informes vienen vacíos AND `priority` es `null`
+
+#### Scenario: Agente sin implementación
+- WHEN se arma el panel de cualquier marca
+- THEN el Estratega viene `proximamente` sin `lastRunAt`, sin "qué hizo" y sin recomendaciones
+
+### Requirement: Bandeja, agentes e informes salen de la base de la marca
+`buildDashboard` SHALL devolver como acciones las recomendaciones vigentes de la marca con su estado, módulo y agente; SHALL dar a cada agente real como `lastRunAt` la creación más nueva de sus recomendaciones y como recomendaciones las vigentes; y SHALL devolver los informes semanales `generated` del más nuevo al más viejo, con la primera línea del texto como titular y la semana como período, sin las semanas `skipped`.
+Evals: S021-C10
+
+#### Scenario: Una recomendación aprobada y dos semanas de informe
+- WHEN la marca tiene una recomendación aprobada del Analista de Ads, un informe generado y una semana sin actividad
+- THEN la bandeja trae esa acción `aprobado` en Paid Growth AND el Analista de Ads muestra su última corrida AND hay un solo informe con su titular y su cuerpo
+
+### Requirement: Calcula Paid Growth por campaña sobre ad_days del rango
+`paidGrowthFor` SHALL devolver retorno sobre el gasto, gasto, compras atribuidas, valor de las compras y costo por compra del rango, con `src/metrics.ts` y variación contra el período anterior de igual largo, y una fila por campaña con gasto, compras, valor, retorno y costo por compra ordenada por retorno de mayor a menor; una campaña sin compras SHALL tener retorno 0 y costo por compra `null`, una con compras sin valor informado SHALL tener retorno `null` e ir al final, y SHALL marcarse `sin-compras` o `retorno-bajo` (retorno menor a `LOW_RETURN_THRESHOLD = 1`).
+Evals: S021-C1, S021-C2, S021-C3
+
+#### Scenario: Tres campañas
+- WHEN Alfa gastó 1500 con 5 compras de 7500, Beta 2000 con 2 de 1600 y Gamma 1000 sin compras
+- THEN el orden es Alfa (5x, 300), Beta (0,8x, 1000, retorno bajo), Gamma (0x, sin costo por compra, sin compras) AND los KPIs son 4500 de gasto, 7 compras, 9100 de valor, 2,02x y 642,86
+
+#### Scenario: Gasto sin compras
+- WHEN la única campaña gastó 900 sin compras
+- THEN su retorno es 0 AND su costo por compra es `null` AND la respuesta no contiene NaN ni Infinity
+
+### Requirement: Calcula Store Conversion sobre los pedidos del rango
+`storeConversionFor` SHALL devolver ventas cobradas, pedidos cobrados, ticket promedio y porcentaje de pedidos pendientes sobre todos los pedidos del rango, con variación contra el período anterior de igual largo (`null` si el anterior es cero o no tiene pedidos), y el embudo vacío.
+Evals: S021-C4
+
+#### Scenario: Pedidos sintéticos
+- WHEN el rango tiene 3 cobrados por 6000, 1 pendiente y 1 cancelado, y el anterior 2 cobrados por 5000 y 2 pendientes
+- THEN los KPIs son 6000 (+20 %), 3 (+50 %), 2000 (−20 %) y 20 % (−60 %) AND el embudo viene vacío
+
+#### Scenario: Período anterior sin pedidos
+- WHEN el período anterior no tiene pedidos
+- THEN todas las variaciones son `null`
+
+### Requirement: Un rango sin filas devuelve los módulos vacíos con su motivo
+Sin filas de `ad_days` en el rango, Paid Growth SHALL venir con KPIs y campañas vacíos y `empty: "sin-anuncios"`; sin pedidos, Store Conversion SHALL venir con KPIs vacíos y `empty: "sin-pedidos"`; nunca con ceros.
+Evals: S021-C5
+
+#### Scenario: Rango futuro
+- WHEN se piden fechas sin datos
+- THEN los dos bloques vienen vacíos con su motivo
+
+### Requirement: Paid Growth y Store Conversion no cruzan marcas
+`GET /api/dashboard` SHALL calcular Paid Growth y Store Conversion solo con las filas de la marca del acceso.
+Evals: S021-C7
+
+#### Scenario: Dos marcas
+- WHEN las marcas A y B tienen campañas y pedidos distintos
+- THEN cada una ve solo sus campañas y sus ventas

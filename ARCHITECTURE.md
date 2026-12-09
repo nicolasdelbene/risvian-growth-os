@@ -26,7 +26,8 @@ flowchart TD
   BD --> BL
   FX[fixtureProvider sin VITE_API_URL] --> BD
   BD --> WEB[panel web en web/]
-  WEB --> INB[bandeja: decisiones solo en memoria]
+  WEB --> INB[bandeja: fixture en memoria, modo API recomendaciones reales]
+  INB --> BA
   WEB --> PRI[Prioridad: recomendaciones reales, aprobar o rechazar]
   PRI --> BA
   CRON[cron diario 11:00 UTC] --> DR[daily-run]
@@ -59,11 +60,11 @@ La persistencia por marca (`brand-data-store`) existe como código y migración,
 
 | Pieza | Ruta |
 |---|---|
-| Tipos normalizados (`Order`, `AdDay`) | `src/types.ts` |
+| Tipos normalizados (`Order`, `AdDay`; `AdDay.purchaseValue` ausente = no medido) | `src/types.ts` |
 | Conectores (parte pura `normalize*`, parte de red `fetch*`) | `src/connectors/tiendanube.ts`, `src/connectors/meta.ts` |
 | Error de conector (`HttpError` con `code`/`subcode` de Meta; `isAuthError`: 401, 403 o 400 con código 190) | `src/connectors/http.ts`, `docs/research/2026-12-08-meta-error-190.md` |
 | Cifrado AES-256-GCM de credenciales, único en el repo (clave por parámetro; descifra base64 de iv más cifrado y `<iv>.<cifrado>`) | `src/crypto/credentials.ts` |
-| Métricas (`marketingEfficiency`, `cpa`, `salesByDay`) | `src/metrics.ts` |
+| Métricas (`marketingEfficiency`, `cpa`, `salesByDay`, `attributedValue`, `adReturn`) | `src/metrics.ts` |
 | Alerta gasto sin compras (`detect`) | `src/alerts/spend-without-purchases.ts` |
 | Texto de la alerta (`renderAlert`) | `src/render.ts` |
 | Contrato `Notifier` y `deliver` (respaldo + idempotencia del día) | `src/delivery/notifier.ts` |
@@ -159,7 +160,7 @@ Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credencial
 | Pieza | Ruta |
 |---|---|
 | Orquestación por marca (`runAllBrands`, `redact`; resultado `agents` por agente) | `workers/daily/src/run.ts` |
-| Paso de agentes (`runAgents`, `agentWindow`: 30 días hasta el día anterior; uno aislado del otro) | `workers/daily/src/agents.ts` |
+| Paso de agentes (`runAgents`, `agentWindow`: 30 días hasta el día anterior; uno aislado del otro; `withoutRecentlyDecided`, `RECENT_DECISION_DAYS = 14`) | `workers/daily/src/agents.ts` |
 | `loadBrandCredentials` (descifra con el módulo común `src/crypto/credentials.ts`) | `workers/daily/src/credentials.ts` |
 | Lecturas de servicio que cruzan marcas (`BrandDirectory`: marcas activas, credenciales, estado) | `workers/daily/src/directory.ts` |
 | `supabaseSentStore` sobre `sent_alerts` (hash SHA-256 con Web Crypto) | `workers/daily/src/store.ts` |
@@ -174,7 +175,7 @@ Diario (11:00 UTC). Para cada marca con `brands.active`: descifra sus credencial
 
 Semanal (lunes 11:00 UTC): para cada marca activa, la semana lunes a domingo anterior en UTC, clave `week_start` (el lunes). Si `reports` ya tiene la fila `skipped` o con `sent_at`, no hace nada; si está guardada sin `sent_at`, reenvía ese texto. Si no hay fila: `syncBrand` propio (el domingo se completa en la corrida diaria de la misma hora), `weeklyFacts` sobre lo guardado; ventas cobradas y gasto en cero dejan `status = 'skipped'` sin envío; si no, `weeklyReport` con `claudeFromEnv` (o `templateReport` sin `ANTHROPIC_API_KEY`/`LLM_MODEL`), guarda `status = 'generated'`, `source` `ai`/`template`, `facts` = `WeeklyFacts` sin formato, y entrega con `deliver`; `sent_at` es el estado de enviado (no usa `sent_alerts`). Una marca con sincronización fallida queda `error` en el resultado, el log y `sync_runs`, sin informe. Migración 0005 sin aplicar.
 
-Agentes (spec 020): el Analista de Ads corre si Meta se leyó bien en la corrida; el de tienda, si Tiendanube se leyó bien. Guardan con `saveRecommendations` (una fila por regla, ventana y sujeto: correr dos veces el mismo día no duplica ni pisa una decisión). Redactan con `claudeFromEnv` si hay `ANTHROPIC_API_KEY` y `LLM_MODEL`; si no, plantilla. Un agente que falla deja `error` en su resultado y en el log, redactado; el otro y el aviso siguen. Tests: `workers/daily/src/agents.test.ts`.
+Agentes (spec 020): el Analista de Ads corre si Meta se leyó bien en la corrida; el de tienda, si Tiendanube se leyó bien. Guardan con `saveRecommendations` (una fila por regla, ventana y sujeto: correr dos veces el mismo día no duplica ni pisa una decisión). Antes de guardar descartan las (regla, sujeto) aprobadas o rechazadas en los últimos 14 días, contados desde `decided_at` o, sin ella, `created_at` (spec 021; tests: `workers/daily/src/no-repeat.test.ts`). Redactan con `claudeFromEnv` si hay `ANTHROPIC_API_KEY` y `LLM_MODEL`; si no, plantilla. Un agente que falla deja `error` en su resultado y en el log, redactado; el otro y el aviso siguen. Tests: `workers/daily/src/agents.test.ts`.
 
 Error de autorización: los conectores lanzan `HttpError` con el estado (`src/connectors/http.ts`); 401 y 403 marcan la credencial `needs_reconnect` y mandan un aviso de reconexión por día. `sync_runs` queda `error` igual.
 
@@ -209,12 +210,17 @@ Worker que devuelve el `DashboardData` de una marca calculado con el núcleo. Fu
 - `GET /health`: `{ ok: true }`.
 - CORS: `Access-Control-Allow-Origin` solo para `ALLOWED_ORIGIN`; el preflight de otro origen da 403.
 - Real: KPIs (ventas cobradas, gasto, eficiencia, costo por compra; variación contra el período anterior de igual duración, `null` ante divisor cero), serie diaria, alertas (`detect` por día con la regla del proceso diario, agrupada en episodios) y avisos (tabla `alerts`, hora de Argentina, sin canal).
-- Ejemplo (`source: "example"`): módulos, agentes, acciones, prioridad, informes, Paid Growth y Store Conversion, tomados de `web/src/data/`.
+- Real (spec 021): Paid Growth (`paidGrowthFor`: retorno sobre el gasto, gasto, compras atribuidas, valor de las compras, costo por compra y una fila por campaña ordenada por retorno con su marca `sin-compras`/`retorno-bajo`, `LOW_RETURN_THRESHOLD = 1`) sobre `ad_days`; Store Conversion (`storeConversionFor`: ventas cobradas, pedidos cobrados, ticket, % de pendientes) sobre `orders`; rango sin filas: bloque vacío con `empty`. El embudo va vacío: no se miden visitas.
+- Desde la base (spec 021): acciones = recomendaciones vigentes con su estado; agentes reales con su última corrida y sus recomendaciones; informes = `reports` generados. Catálogo sin cifras: módulos y agentes sin implementación ("proximamente"). `priority: null`. Nada viaja con `source: "example"`; el API no importa `series.ts` ni las listas de ejemplo.
 
 | Pieza | Ruta |
 |---|---|
 | `hashToken`, `authenticate`, `AccessStore`, `memoryAccessStore` | `workers/api/src/auth.ts` |
 | `buildDashboard`, `alertsFor`, `noticesFor`, `isValidRange` | `workers/api/src/dashboard.ts` |
+| Paid Growth y Store Conversion (`paidGrowthFor`, `campaignRows`, `storeConversionFor`, `variation`) | `workers/api/src/modules.ts` |
+| Bandeja, agentes, informes y catálogo (`actionsFor`, `agentsFor`, `reportsFor`, `modulesFor`, `REAL_AGENTS`, `REAL_MODULES`) | `workers/api/src/brand-content.ts` |
+| Tests de la spec 021 (prefijo del criterio) | `workers/api/src/paid-store.test.ts` |
+| Migración: `ad_days.purchase_value` y `recommendations.decided_at` (aplicar antes de desplegar 021) | `db/migrations/0007_purchase_value_and_decided_at.sql` |
 | `ApiRepository` (memoria y Supabase por PostgREST), `supabaseAccessStore` | `workers/api/src/repo.ts` |
 | Router `handle`, `corsHeaders`, `depsFromEnv`, export del Worker | `workers/api/src/index.ts` |
 | Tests (prefijo del criterio de 010) | `workers/api/src/api.test.ts` |
@@ -231,7 +237,8 @@ La marca sale siempre del acceso: token de la marca, o sesión con `brand` elegi
 
 - `GET /api/recommendations[?status=proposed|approved|rejected]`: `{ recommendations: RecommendationRecord[] }`, solo las de la ventana más reciente de cada agente, ordenadas por prioridad, agente (Ads primero) e id. Otro `status`, 400.
 - `POST /api/recommendations/:id` con `{status: "approved"|"rejected"}` (id con `encodeURIComponent`): 200 `{recommendation}`; 409 `{error, recommendation}` si ya no está `proposed`; 404 si el id no es de la marca; 400 con otro cuerpo. En Supabase es un único `PATCH` filtrado por `status=eq.proposed`.
-- El dashboard del API deja "activo" solo a `analista-ads` y `analista-tienda`; los otros agentes van `proximamente` (el Creativo, "Después del curso"), todos con `source: "example"`.
+- El dashboard del API deja "activo" solo a `analista-ads` y `analista-tienda`; los otros agentes van `proximamente` (el Creativo, "Después del curso"), sin corrida ni recomendaciones (spec 021).
+- Decidir guarda también `decided_at` (migración 0007).
 
 | Pieza | Ruta |
 |---|---|
@@ -267,7 +274,7 @@ Variables nuevas del Worker: `SUPABASE_PUBLISHABLE_KEY`, `AUTH_REDIRECT_URL`.
 
 ### Panel web (`web/`)
 
-Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Con `VITE_API_URL`, la entrada es el ingreso por email (`web/src/auth/`): pedir el enlace, canjear la vuelta, `/api/me`, selector si hay más de una marca; sesión, verificador PKCE y marca elegida en `localStorage`, vencida a los 7 días sin uso; un 401 renueva una vez y si no vuelve al ingreso; "Cambiar de marca" y "Cerrar sesión" en la barra lateral. De respaldo, "Entrar con el código": el token de la marca (010) en `sessionStorage`, que un 401 borra. Sin `VITE_API_URL`, el proveedor es el fixture sintético, que arma los datos de cualquier rango. Lo que llega marcado `source: "example"` se rotula "Ejemplo". Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
+Front Vite + React + TypeScript: lee un `DashboardData` ya calculado desde un `DataProvider.load(brandId, range)`. Con `VITE_API_URL`, la entrada es el ingreso por email (`web/src/auth/`): pedir el enlace, canjear la vuelta, `/api/me`, selector si hay más de una marca; sesión, verificador PKCE y marca elegida en `localStorage`, vencida a los 7 días sin uso; un 401 renueva una vez y si no vuelve al ingreso; "Cambiar de marca" y "Cerrar sesión" en la barra lateral. De respaldo, "Entrar con el código": el token de la marca (010) en `sessionStorage`, que un 401 borra. Sin `VITE_API_URL`, el proveedor es el fixture sintético, que arma los datos de cualquier rango. Lo que llega marcado `source: "example"` se rotula "Ejemplo"; desde la spec 021 el API no marca nada así y el fixture tampoco. Gráficos en SVG propio, sin librerías de UI ni de gráficos. Identidad: `docs/design-system.md`, volcada en `web/src/styles/tokens.css`.
 
 Barra lateral fija; en escritorio la persona la oculta o la muestra y la elección queda en `localStorage` (`risvian.sidebar`); bajo 1024 px es un menú desplegable.
 
@@ -275,7 +282,9 @@ Pantallas (rutas en el hash, parser en `web/src/lib/routes.ts`): Prioridad de la
 
 Prioridad en modo API (spec 020): recomendaciones reales de `GET /api/recommendations` (`useRecommendations`, una carga por panel). La principal es la primera `proposed` en el orden del API, con su evidencia y su agente; la cola trae las demás con agente y estado; Aprobar/Rechazar hacen `POST` y la pantalla muestra el estado que devolvió la base. Sin rótulo "Ejemplo" en esas secciones; sin recomendaciones, "Todavía no hay recomendaciones esta semana". Con el fixture, la Prioridad de ejemplo de siempre.
 
-La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. Los únicos archivos de `web/src` que hacen llamadas de red son `web/src/data/apiProvider.ts` (datos y recomendaciones) y `web/src/auth/client.ts`, y los dos hablan solo con el Worker.
+La bandeja nunca ejecuta nada afuera. Con el fixture, aprobar o rechazar guarda una decisión en memoria (`web/src/lib/queue.ts`), que `App` superpone a las acciones y se ve en la cola de la Prioridad. En modo API (spec 021) las acciones son las recomendaciones reales: decidir hace el `POST` de la spec 020 (`decideOnApi`), el estado devuelto reemplaza al cargado (`applyRecStatuses`) y no hay "Deshacer".
+
+Módulos en modo API (spec 021): Paid Growth y Store Conversion muestran los números del API; un rango sin filas muestra su estado vacío sin tarjetas; la tabla de campañas pinta la marca que manda el API ("—" sin costo por compra, "Sin dato" sin retorno medido); el embudo dice "Todavía no medimos visitas: falta conectar la analítica de la tienda". Informes muestra el texto guardado; agentes sin corrida lo dicen. Los únicos archivos de `web/src` que hacen llamadas de red son `web/src/data/apiProvider.ts` (datos y recomendaciones) y `web/src/auth/client.ts`, y los dos hablan solo con el Worker.
 
 | Pieza | Ruta |
 |---|---|
@@ -299,6 +308,7 @@ La bandeja nunca ejecuta nada: aprobar o rechazar guarda una decisión en memori
 | Componentes (barra lateral y encabezado, período, KPI con tendencia, evidencia, gráfico, estados) | `web/src/components/` |
 | Tokens y estilos | `web/src/styles/tokens.css`, `web/src/styles/app.css` |
 | Tests (`vitest`, junto al código, uno por criterio de 008) | `web/src/**/*.test.{ts,tsx}` |
+| Tests de render de la spec 021 y textos de ejemplo que no pueden aparecer en modo API | `web/src/screens/datos-reales.test.tsx`, `web/src/data/exampleStrings.test-helpers.ts` |
 | Capturas 1280 y 375 px, y medición de desborde | `docs/screens/*.png`, `docs/screens/overflow.json` |
 | Script de capturas (Chrome del sistema vía CDP) | `web/scripts/capture.mjs` |
 

@@ -5,6 +5,7 @@ import { Icon } from "../components/Icons.tsx";
 import { MODULE_NAMES, PageHeader } from "../components/Layout.tsx";
 import { EmptyState, ErrorState, LoadingState } from "../components/StateViews.tsx";
 import type { ActionItem, DashboardData } from "../data/contract.ts";
+import { EMPTY_TEXT, EMPTY_TITLE } from "../data/recommendations.ts";
 import { formatDay } from "../lib/format.ts";
 import type { Decision, Decisions } from "../lib/queue.ts";
 import type { Load } from "../lib/useDashboard.ts";
@@ -29,12 +30,15 @@ export function BandejaView({
   decisions = {},
   onDecide,
   onUndo,
+  live = false,
 }: {
   state: Load<DashboardData>;
   onRetry?: () => void;
   decisions?: Decisions;
   onDecide?: (id: string, d: Decision) => void;
   onUndo?: (id: string) => void;
+  /** Spec 021, modo API: las decisiones se guardan en la base y no se deshacen desde acá. */
+  live?: boolean;
 }) {
   return (
     <>
@@ -53,7 +57,7 @@ export function BandejaView({
       {state.status === "loading" && <LoadingState />}
       {state.status === "error" && <ErrorState message={state.message} onRetry={onRetry} />}
       {state.status === "ready" && (
-        <BandejaReady data={state.data} decisions={decisions} onDecide={onDecide} onUndo={onUndo} />
+        <BandejaReady data={state.data} decisions={decisions} onDecide={onDecide} onUndo={onUndo} live={live} />
       )}
     </>
   );
@@ -64,11 +68,13 @@ function BandejaReady({
   decisions,
   onDecide,
   onUndo,
+  live,
 }: {
   data: DashboardData;
   decisions: Decisions;
   onDecide?: (id: string, d: Decision) => void;
   onUndo?: (id: string) => void;
+  live: boolean;
 }) {
   const [filter, setFilter] = useState<Filter>("pendientes");
   const shown = data.actions.filter((a) => matches(a, filter));
@@ -83,7 +89,9 @@ function BandejaReady({
           </button>
         ))}
       </div>
-      {shown.length === 0 ? (
+      {live && data.actions.length === 0 ? (
+        <EmptyState title={EMPTY_TITLE}>{EMPTY_TEXT}</EmptyState>
+      ) : shown.length === 0 ? (
         <EmptyState title={filter === "pendientes" ? "No hay nada para aprobar" : "Nada con este filtro"}>
           {filter === "pendientes"
             ? "Decidiste todo lo que propusieron los agentes. Cuando aparezca algo nuevo, lo vas a ver acá."
@@ -126,6 +134,10 @@ function BandejaReady({
                       <Icon name="x" size={16} /> Rechazar
                     </button>
                   </>
+                ) : live ? (
+                  <span className="action-done">
+                    {a.status === "aprobado" ? "Aprobada" : "Rechazada"}. No se ejecutó nada afuera.
+                  </span>
                 ) : decisions[a.id] ? (
                   <>
                     <span className="action-done">

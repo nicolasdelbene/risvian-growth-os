@@ -1075,5 +1075,68 @@ s020_c5
 s020_c6
 s020_c7
 
+# ---- Spec 021 · Paid Growth y Store Conversion reales; nada de ejemplo en modo API ----
+
+S021_API=workers/api/src/paid-store.test.ts
+S021_WEB=src/screens/datos-reales.test.tsx
+
+# Corre los tests de web/$S021_WEB cuyo nombre contiene el patrón y exige que pasen todos y al menos uno.
+s021_vitest() {
+  local id="$1" pat="$2" what="$3" out
+  s003_web || { ko "$id"; ev "no se pudo instalar web/node_modules"; return; }
+  if [ -f "web/$S021_WEB" ] && out=$(cd web && npx vitest run "$S021_WEB" -t "$pat" 2>&1) && printf '%s\n' "$out" | grep -qE '^ +Tests +[1-9][0-9]* passed'; then
+    ok "$id"; ev "$what — $S021_WEB [$pat]:$(printf '%s\n' "$out" | grep -E '^ +Tests ' | tr -s ' ')"
+  else ko "$id"; ev "${out:-falta web/$S021_WEB}"; fi
+}
+
+# Un criterio con test del Worker y test de render: los dos tienen que pasar.
+s021_both() {
+  local id="$1" n="$2" pat="$3" what="$4" out good=1
+  out=$( (s002_test "$id" "$S021_API" "$n" "^$pat ") 2>&1 )
+  printf '%s\n' "$out" | grep -q "^PASS $id" || { good=0; ev "$out"; }
+  out=$( (s021_vitest "$id" "$pat" "x") 2>&1 )
+  printf '%s\n' "$out" | grep -q "^PASS $id" || { good=0; ev "$out"; }
+  if [ "$good" = 1 ]; then ok "$id"; ev "$what"; else ko "$id"; fi
+}
+
+# C8: ningún hexadecimal fuera de los tokens y los criterios de 003, 008, 010, 011, 018 y 020 pasaron en esta corrida.
+s021_c8() {
+  local out good=1 spec
+  out=$( (s003_c5) 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S003-C5' || { good=0; ev "$out"; }
+  for spec in S003 S008 S010 S011 S018 S020; do
+    case "$failed_ids" in *" $spec-"*) good=0; ev "falló un criterio de $spec en esta corrida";; esac
+    case "$passed_ids" in *" $spec-"*) ;; *) good=0; ev "no corrió ningún criterio de $spec";; esac
+  done
+  if [ "$good" = 1 ]; then ok S021-C8; ev "$(printf '%s\n' "$out" | sed -n 's/^ *| //p'); S003, S008, S010, S011, S018 y S020 en verde en esta corrida"; else ko S021-C8; fi
+}
+
+# C12: Meta trae el valor de las compras, la base lo guarda (null = no medido) y la migración 0007 lo declara.
+s021_c12() {
+  local sql=db/migrations/0007_purchase_value_and_decided_at.sql out good=1
+  [ -f "$sql" ] || { ko S021-C12; ev "falta $sql"; return; }
+  grep -qiE '^alter table ad_days add column purchase_value numeric' "$sql" || { good=0; ev "0007 no agrega ad_days.purchase_value"; }
+  grep -qiE '^alter table recommendations add column decided_at timestamptz' "$sql" || { good=0; ev "0007 no agrega recommendations.decided_at"; }
+  grep -qF 'action_values' src/connectors/meta.ts || { good=0; ev "el conector de Meta no pide action_values"; }
+  out=$( (s002_test S021-C12 src/connectors/meta.test.ts 1 '^S021 ') 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S021-C12' || { good=0; ev "$out"; }
+  out=$( (s002_test S021-C12 src/repo/supabase-021.test.ts 1 '^S021 ') 2>&1 )
+  printf '%s\n' "$out" | grep -q '^PASS S021-C12' || { good=0; ev "$out"; }
+  if [ "$good" = 1 ]; then ok S021-C12; ev "action_values → purchaseValue (sin compras 0, sin dato ausente); purchase_value null si no se midió; 0007 con purchase_value y decided_at"; else ko S021-C12; fi
+}
+
+s002_test S021-C1 "$S021_API" 2 '^C1 '
+s002_test S021-C2 "$S021_API" 1 '^C2 '
+s002_test S021-C3 "$S021_API" 1 '^C3 '
+s002_test S021-C4 "$S021_API" 2 '^C4 '
+s021_both S021-C5 1 C5 "Worker: los dos bloques vacíos con su motivo; render: estados vacíos sin tarjetas de indicadores"
+s021_vitest S021-C6 C6 "Paid Growth y Store Conversion sin rótulo, campañas ordenadas con sus marcas y el embudo vacío con su texto"
+s002_test S021-C7 "$S021_API" 1 '^C7 '
+s021_both S021-C9 2 C9 "marca sin datos: ninguna cadena de ejemplo en la respuesta ni en 13 pantallas; el API no importa series ni contenido de ejemplo"
+s021_both S021-C10 1 C10 "bandeja, agentes e informes desde la base; decidir en la bandeja va al API y muestra el estado guardado"
+s002_test S021-C11 workers/daily/src/no-repeat.test.ts 3 '^C11 '
+s021_c12
+s021_c8
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

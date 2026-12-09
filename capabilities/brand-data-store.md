@@ -68,3 +68,11 @@ Evals: S014-C8
 #### Scenario: Revisión del archivo
 - WHEN se lee la migración
 - THEN la tabla tiene `brand_id`, la clave única, RLS habilitada y una sola política
+
+### Requirement: La migración 0007 guarda el valor atribuido y la fecha de decisión
+`db/migrations/0007_purchase_value_and_decided_at.sql` SHALL agregar `ad_days.purchase_value` (numérico, `null` = no medido) y `recommendations.decided_at`; `supabaseRepository` SHALL escribir `purchase_value` (`null` sin dato), SHALL leer un `null` como valor ausente y SHALL guardar `decided_at` al decidir.
+Evals: S021-C12
+
+#### Scenario: Una fila con valor y otra sin
+- WHEN se guardan y se leen dos filas, una con valor 25,5 y otra sin valor
+- THEN el cuerpo lleva 25,5 y `null` AND al leer la segunda no trae `purchaseValue`

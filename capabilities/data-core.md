@@ -44,3 +44,11 @@ Evals: S001-C8
 #### Scenario: Faltan variables
 - WHEN el script corre sin `TN_STORE_ID`
 - THEN sale con código distinto de 0 AND el mensaje nombra `TN_STORE_ID`
+
+### Requirement: Normaliza el valor de las compras atribuidas sin suponer cero
+`normalizeAdDays` SHALL tomar `purchaseValue` de `action_values` de tipo `purchase`, SHALL dejarlo en 0 en filas sin compras y SHALL dejarlo ausente en filas con compras sin ese dato; `fetchAdDays` SHALL pedir `action_values`.
+Evals: S021-C12
+
+#### Scenario: Tres filas
+- WHEN llegan una fila con compras y valor, una sin compras y una con compras sin valor
+- THEN los valores son 450,5, 0 y ausente

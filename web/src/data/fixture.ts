@@ -1,6 +1,6 @@
 // Datos sintéticos de una marca inventada. No hay datos reales en este archivo.
 // El fixture hace de API: arma un DashboardData ya calculado para cualquier rango.
-import type { AlertItem, DashboardData, DateRange, NoticeItem } from "./contract.ts";
+import type { AlertItem, DashboardData, DateRange, NoticeItem, WeeklyPriority } from "./contract.ts";
 import { actions, agents, modules, priority, reports } from "./content.ts";
 import { PERIODS } from "./periods.ts";
 import { campaignsFor, dailyFor, funnelFor, mainKpis, paidKpis, storeKpis } from "./series.ts";
@@ -125,7 +125,10 @@ const notices: NoticeItem[] = [
   },
 ];
 
-export function buildDashboard(range: DateRange): DashboardData {
+/** El fixture siempre trae su prioridad de ejemplo; solo el API manda `null` (spec 021). */
+export type FixtureData = DashboardData & { priority: WeeklyPriority };
+
+export function buildDashboard(range: DateRange): FixtureData {
   const currency = "ARS";
   return {
     brand: { id: "casa-norte", name: "Casa Norte" },
@@ -146,4 +149,4 @@ export function buildDashboard(range: DateRange): DashboardData {
 }
 
 /** El período por defecto (Este mes): 30 días hasta hoy. */
-export const fixtureData: DashboardData = buildDashboard(PERIODS.mes.range);
+export const fixtureData: DashboardData & { priority: WeeklyPriority } = buildDashboard(PERIODS.mes.range);

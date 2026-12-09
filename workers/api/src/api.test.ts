@@ -60,6 +60,9 @@ async function setup() {
     listOrders: (b) => (calls.n++, repo.listOrders(b)),
     listAdDays: (b) => (calls.n++, repo.listAdDays(b)),
     listAlerts: (b) => (calls.n++, repo.listAlerts(b)),
+    listRecommendations: (b) => (calls.n++, repo.listRecommendations(b)),
+    decideRecommendation: (b, id, st) => repo.decideRecommendation(b, id, st),
+    listReports: (b) => (calls.n++, repo.listReports(b)),
     getBrand: (b) => (calls.n++, repo.getBrand(b)),
   };
   const access = memoryAccessStore();
@@ -204,17 +207,16 @@ test("avisos reales: hora de Argentina, primera línea como título, solo los de
   assert.ok(!("channel" in n[0]));
 });
 
-test("C5 lo que no sale de datos reales viene marcado source example; lo real no", async () => {
+test("C5 en modo API nada viaja marcado source example (spec 021): lo que no se mide va vacío o es catálogo", async () => {
   const { deps } = await setup();
   const d = (await buildDashboard(deps.repo, A, RANGE))!;
-  for (const xs of [d.modules, d.agents, d.actions, d.reports]) {
-    assert.ok(xs.length > 0 && xs.every((x) => x.source === "example"));
+  assert.ok(!JSON.stringify(d).includes('"example"'));
+  assert.equal(d.priority, null);
+  assert.ok(d.modules.length > 0 && d.modules.filter((m) => m.status === "activo").every((m) => ["paid-growth", "store-conversion"].includes(m.id)));
+  for (const a of d.agents.filter((x) => x.status !== "activo")) {
+    assert.deepEqual([a.did, a.recommendations, a.lastRunAt], [[], [], undefined]);
   }
-  assert.equal(d.priority.source, "example");
-  assert.equal(d.paidGrowth.source, "example");
-  assert.equal(d.storeConversion.source, "example");
-  const real = JSON.stringify({ kpis: d.kpis, daily: d.daily, alerts: d.alerts, notices: d.notices, brand: d.brand });
-  assert.ok(!real.includes("example"));
+  assert.deepEqual(d.storeConversion.funnel, []);
 });
 
 test("C6 sin token válido responde 401 sin consultar el repositorio", async () => {

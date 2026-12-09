@@ -71,6 +71,9 @@ async function setup() {
     listOrders: (b) => (seen.push(b), repo.listOrders(b)),
     listAdDays: (b) => (seen.push(b), repo.listAdDays(b)),
     listAlerts: (b) => (seen.push(b), repo.listAlerts(b)),
+    listRecommendations: (b) => (seen.push(b), repo.listRecommendations(b)),
+    decideRecommendation: (b, id, st) => repo.decideRecommendation(b, id, st),
+    listReports: (b) => (seen.push(b), repo.listReports(b)),
     getBrand: (b) => (seen.push(b), repo.getBrand(b)),
   };
   const members = memoryMemberStore();

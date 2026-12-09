@@ -30,3 +30,13 @@ test("tolera filas sin actions", () => {
   assert.equal(rows[1].purchases, 0);
   assert.equal(rows[1].spend, 50);
 });
+
+test("S021 valor de compras: de action_values; sin compras 0; con compras y sin valor, ausente (no medido)", () => {
+  const rows = normalizeAdDays([
+    { date_start: "2026-01-02", campaign_id: "c1", campaign_name: "A", spend: "100", actions: [{ action_type: "purchase", value: "2" }], action_values: [{ action_type: "purchase", value: "450.5" }] },
+    { date_start: "2026-01-02", campaign_id: "c2", campaign_name: "B", spend: "50" },
+    { date_start: "2026-01-02", campaign_id: "c3", campaign_name: "C", spend: "70", actions: [{ action_type: "purchase", value: "1" }] },
+  ]);
+  assert.deepEqual(rows.map((r) => r.purchaseValue), [450.5, 0, undefined]);
+  assert.ok(!("purchaseValue" in rows[2]));
+});

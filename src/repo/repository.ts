@@ -24,6 +24,8 @@ export interface RecommendationRecord {
   windowStart: string;
   windowEnd: string;
   createdAt: string;
+  /** Cuándo una persona la aprobó o rechazó (spec 021). Ausente si sigue `proposed` o se decidió antes de 0007. */
+  decidedAt?: string;
 }
 
 export type DecideResult =
@@ -78,8 +80,9 @@ export interface Repository {
   /**
    * Decisión de una persona: pasa la recomendación `id` de la marca de `proposed` a `approved` o `rejected`.
    * `not-found` si no es de esa marca; `conflict` si ya no está `proposed` (no la toca). No ejecuta nada afuera.
+   * Guarda `at` (por defecto, ahora) como `decidedAt`: la ventana de no repetir de la spec 021 cuenta desde ahí.
    */
-  decideRecommendation(brandId: string, id: string, status: "approved" | "rejected"): Promise<DecideResult>;
+  decideRecommendation(brandId: string, id: string, status: "approved" | "rejected", at?: string): Promise<DecideResult>;
   /** Upsert por (brand, weekStart): guardar dos veces la misma semana deja una fila. */
   saveReport(brandId: string, report: ReportRecord): Promise<void>;
   listReports(brandId: string): Promise<ReportRecord[]>;

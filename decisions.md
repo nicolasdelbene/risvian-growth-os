@@ -596,3 +596,67 @@
 **Qué se decide**: se deja como está y se marca abierto. La clave de idempotencia es `(marca, regla, inicio de ventana, sujeto)` y la ventana se corre un día por corrida, así que si una campaña sigue gastando sin vender, mañana hay una fila nueva `proposed` con otra ventana, aunque hoy la persona la haya aprobado o rechazado; la decisión de hoy queda en la base, fuera de la vista vigente. ❓ Lo decide la persona: (a) dejarlo así (cada día es una propuesta nueva); (b) anclar la ventana a la semana (una por semana, "Prioridad de la semana"); (c) no volver a proponer `(regla, sujeto)` decididos en los últimos N días. Quien lo cierra: Nicolás, antes de usarlo con una marca real.
 **Por qué**: la spec fija la ventana "últimos 30 días hasta el día anterior" y la idempotencia por ventana; cualquiera de (b) o (c) es una regla nueva, fuera de alcance.
 **La invalidaría**: la decisión de la persona sobre (a), (b) o (c).
+
+## 2026-12-09 · [paid-growth] El valor de las compras se lee de Meta y se guarda en ad_days.purchase_value; sin el dato el retorno es "Sin dato", nunca 0
+
+**Qué se decide**: `fetchAdDays` pide `action_values` y `normalizeAdDays` arma `purchaseValue` desde el de tipo `purchase`: 0 en filas sin compras, ausente en filas con compras sin ese dato. `ad_days.purchase_value` (migración 0007) acepta `null` = no medido. El retorno de una campaña o de la cuenta es valor / gasto (`adReturn` en `src/metrics.ts`) y es `null` si alguna fila con compras no trae el valor. Descartado: estimar el valor con el ticket promedio de la tienda (inventa un número); mostrar solo gasto, compras y costo por compra (la spec pide retorno y valor); usar la eficiencia de marketing de la tienda por campaña (no se puede atribuir a una campaña).
+**Por qué**: `ad_days` no guardaba ventas atribuidas (por eso la spec 010 dejó estos módulos de ejemplo) y la spec pide valor y retorno por campaña sin inventar nada. Las filas sincronizadas antes de 0007 quedan sin valor hasta que la sincronización vuelva a leer esos días.
+**Reemplaza a**: "Paid Growth y Store Conversion siguen siendo de ejemplo" (2026-12-08, `[api]`).
+**La invalidaría**: que Meta deje de informar `action_values` para la cuenta, o que el retorno se quiera medir con ventas de Tiendanube por origen.
+
+## 2026-12-09 · [paid-growth] Una campaña se marca con retorno bajo por debajo de 1x, y sin compras aparte
+
+**Qué se decide**: `LOW_RETURN_THRESHOLD = 1` en `web/src/data/contract.ts`, usado por el API y el fixture. El API manda `flag`: `sin-compras` si la campaña no tuvo compras, `retorno-bajo` si su retorno es menor a 1, ninguna si el retorno no está medido. El panel solo pinta: `sin-compras` resalta la fila (`row-flag`) y las dos marcas usan `ratio-low`. Orden de la tabla: retorno de mayor a menor, las de retorno no medido al final, empate por gasto y nombre. Costo por compra sin compras: "—"; retorno no medido: "Sin dato".
+**Por qué**: es el mismo corte que el diseño ya usaba (`efficiency >= 1` era `ratio-ok`): por debajo de 1 la campaña devuelve menos de lo que gasta. Mover la marca al API cumple "el front no calcula negocio".
+**La invalidaría**: que la marca trabaje con un retorno objetivo propio (por ejemplo 3x por margen); entonces el umbral pasa a ser de la marca.
+
+## 2026-12-09 · [paid-growth] Paid Growth tiene cinco KPIs con variación contra el período anterior de igual largo
+
+**Qué se decide**: retorno sobre el gasto, gasto, compras atribuidas, valor de las compras y costo por compra, de `ad_days` del rango, con variación contra `previousRange` (`null` si el anterior es 0 o falta). Tendencia diaria solo en gasto y compras. El retorno es el atribuido por Meta, no la eficiencia de marketing del Resumen (ventas cobradas de la tienda / gasto).
+**Por qué**: la spec los enumera; la variación sigue la regla de los KPIs del Resumen (spec 010).
+**La invalidaría**: que se quiera comparar Paid Growth contra la eficiencia de la tienda en la misma pantalla.
+
+## 2026-12-09 · [store-conversion] La tasa de pendientes es pendientes sobre todos los pedidos del rango, cancelados incluidos
+
+**Qué se decide**: KPIs de Store Conversion: ventas cobradas, pedidos cobrados, ticket promedio (ventas cobradas / pedidos cobrados, `null` sin cobrados) y pedidos pendientes en % de todos los pedidos del rango. Variación contra el período anterior de igual largo; sin pedidos en el anterior, `null`. El embudo va vacío (`funnel: []`) y la pantalla dice "Todavía no medimos visitas: falta conectar la analítica de la tienda.".
+**Por qué**: es la misma definición que la regla 1 del Analista de tienda (spec 019): el KPI y la recomendación hablan del mismo número.
+**La invalidaría**: que los cancelados distorsionen la tasa en marcas reales; entonces se excluyen de las dos a la vez.
+
+## 2026-12-09 · [panel] Un módulo sin filas en el rango muestra un estado vacío con motivo, sin tarjetas
+
+**Qué se decide**: sin `ad_days` en el rango el API manda Paid Growth con `kpis: []`, `campaigns: []` y `empty: "sin-anuncios"`; sin pedidos, Store Conversion con `kpis: []` y `empty: "sin-pedidos"`. La pantalla muestra el `EmptyState` existente ("Todavía no hay anuncios en este período" / "Todavía no hay pedidos en este período", con qué revisar) en lugar de las tarjetas y la tabla; las propuestas del módulo se siguen mostrando. El embudo sin medir es una línea de texto dentro de su tarjeta. Una tarjeta de propuestas vacía dice "Todavía no hay propuestas de los agentes para este módulo.".
+**Por qué**: la spec prohíbe ceros disfrazados de dato; un campo `empty` explícito evita que el panel deduzca "sin datos" de una lista vacía, y reutiliza el componente de estados vacíos del diseño.
+**La invalidaría**: que un período sin anuncios pero con pedidos necesite mostrar algo de Paid Growth (por ejemplo, el gasto del período anterior).
+
+## 2026-12-09 · [api] En modo API nada viaja como ejemplo: lo de la marca sale de la base y lo no implementado es catálogo
+
+**Qué se decide**: `buildDashboard` deja de importar `series.ts` y las listas de ejemplo de `content.ts` (`workers/api/src/brand-content.ts`). Acciones = recomendaciones vigentes (`currentRecommendations`) con su estado, módulo (`ads-analyst` → Paid Growth, `store-analyst` → Store Conversion) y agente. Agentes reales: nombre y rol del catálogo, `lastRunAt` = la `createdAt` más nueva de sus recomendaciones en hora de Argentina, "qué hizo" = ventana revisada y cuántas propuso, fuentes = lo que de verdad leen, recomendaciones = las vigentes; sin recomendaciones guardadas, sin corrida. Agentes sin implementación: "proximamente" (el Creativo, "despues-del-curso"), sin corrida, "qué hizo", fuentes ni recomendaciones. Módulos: catálogo del producto, activos solo Paid Growth y Store Conversion. Informes: los `generated` de `reports` (spec 013), del más nuevo al más viejo; titular = primera línea del texto guardado, cuerpo = el resto, puntos = ventas cobradas, gasto y compras atribuidas de sus `facts`; los `skipped` no se muestran. `priority` es `null` (la Prioridad real sale de las recomendaciones). Ningún bloque lleva `source: "example"`; el tipo y el rótulo quedan para contenido que se marque así. El fixture no cambia.
+**Por qué**: decisión del dueño del producto durante esta spec: todo con los datos reales de la marca que usa el panel. Nombre, rol, qué hará y qué necesita cada módulo o agente son producto, no datos de la marca.
+**Reemplaza a**: "El API marca 'proximamente' a los agentes sin implementación" (2026-12-09, `[panel-agentes]`) en la parte de `source: "example"`, y el requisito de `brand-api` "Marca como ejemplo lo que no sale de datos reales" (spec 010).
+**La invalidaría**: un módulo o agente nuevo con datos reales: entra en `REAL_MODULES` o `REAL_AGENTS` de `workers/api/src/brand-content.ts`.
+
+## 2026-12-09 · [panel] En modo API la bandeja decide con el API y no ofrece deshacer
+
+**Qué se decide**: en modo API la bandeja muestra las acciones del API; Aprobar y Rechazar llaman a `POST /api/recommendations/:id` con el mismo cliente que la Prioridad (`decideOnApi`), y el estado que devolvió el API reemplaza al cargado (`applyRecStatuses`). Una decidida dice "Aprobada/Rechazada. No se ejecutó nada afuera." sin "Deshacer". Sin recomendaciones, "Todavía no hay recomendaciones esta semana". El contador "Aprobar N" sigue como en la spec 020 (lleva a la Prioridad, la insignia de la bandeja sin número).
+**Por qué**: la base solo acepta transiciones desde `proposed`; la bandeja no puede ofrecer lo que la base no permite. Cambiar el contador no estaba pedido.
+**Reemplaza a**: el porqué de "En modo API 'Aprobar N' lleva a la Prioridad y la bandeja sigue sin número" ("la bandeja sigue mostrando acciones de ejemplo"), que ya no es cierto; la regla del contador sigue.
+**La invalidaría**: que se quiera llevar "Aprobar N" a la bandeja también en modo API.
+
+## 2026-12-09 · [agentes] Una (regla, sujeto) decidida no se vuelve a proponer durante 14 días desde la decisión
+
+**Qué se decide**: opción (c) del abierto de la spec 020. `RECENT_DECISION_DAYS = 14` en `workers/daily/src/agents.ts`. Antes de guardar, el paso de agentes descarta lo que tenga una recomendación de la misma (regla, sujeto) `approved` o `rejected` con `decidedAt` (o `createdAt` si falta) desde `hoy − 13` días. Decidida el día D, bloquea las corridas de D a D+13; la de D+14 vuelve a proponer con una fila nueva. `decideRecommendation` guarda `decidedAt` (columna `recommendations.decided_at`, migración 0007). Si un agente queda sin nada nuevo, el panel sigue mostrando su ventana anterior, con la decidida en su estado.
+**Por qué**: una decisión de la persona tiene que valer más que un día; 14 días son dos semanas de "Prioridad de la semana", tiempo para ver el efecto de pausar o mover presupuesto antes de que el agente insista. Contar desde la decisión y no desde la creación evita que una recomendación decidida tarde vuelva enseguida.
+**Reemplaza a**: el abierto "Un hallazgo que sigue vigente vuelve a aparecer como propuesto al día siguiente" (2026-12-09, `[panel-agentes]`).
+**La invalidaría**: que en marcas reales 14 días resulte corto para pausas largas o largo para problemas que empeoran; entonces el plazo pasa a depender de la regla.
+
+## 2026-12-09 · [base] La migración 0007 se aplica antes de desplegar la spec 021
+
+**Qué se decide**: `db/migrations/0007_purchase_value_and_decided_at.sql` agrega `ad_days.purchase_value` y `recommendations.decided_at`. El código de la spec 021 escribe las dos columnas: desplegarlo sin la migración hace fallar la sincronización de Meta y las decisiones del panel. `docs/deploy.md` lo dice en el paso de migraciones.
+**Por qué**: PostgREST rechaza un cuerpo con una columna que no existe; hacer opcional la escritura escondería el dato que la spec pide.
+**La invalidaría**: un despliegue que aplique las migraciones solo.
+
+## 2026-12-09 · [panel] El gráfico de ventas de un período sin ventas ni gasto usa escala 1
+
+**Qué se decide**: `niceMax(0)` devuelve 1 en `web/src/components/SalesChart.tsx`.
+**Por qué**: con una marca sin datos en modo API el gráfico calculaba `log10(0)` y dibujaba NaN; lo mostró el test de render de la spec 021 con una marca vacía.
+**La invalidaría**: que el Resumen pase a un estado vacío propio sin gráfico.

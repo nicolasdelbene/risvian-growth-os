@@ -3,7 +3,7 @@ import { ActionChip } from "../components/Evidence.tsx";
 import { Icon } from "../components/Icons.tsx";
 import { KpiCard } from "../components/KpiCard.tsx";
 import { MODULE_NAMES, PageHeader } from "../components/Layout.tsx";
-import { ErrorState, LoadingState } from "../components/StateViews.tsx";
+import { EmptyState, ErrorState, LoadingState } from "../components/StateViews.tsx";
 import type { DashboardData, ModuleId, ModuleInfo } from "../data/contract.ts";
 import { formatCount, formatCurrency, formatRate, formatRatio, formatWindow } from "../lib/format.ts";
 import type { Load } from "../lib/useDashboard.ts";
@@ -83,36 +83,60 @@ function ModuloNoDisponible({ mod, data }: { mod: ModuleInfo; data: DashboardDat
   );
 }
 
+/** Spec 021: lo que la pantalla dice cuando el período no tiene datos o algo no se mide todavía. */
+export const EMPTY_PAID = {
+  title: "Todavía no hay anuncios en este período",
+  text: "No encontramos gasto ni compras de Meta entre estas fechas. Probá con otro período o revisá que la cuenta de anuncios siga conectada.",
+};
+export const EMPTY_STORE = {
+  title: "Todavía no hay pedidos en este período",
+  text: "No encontramos pedidos de Tiendanube entre estas fechas. Probá con otro período o revisá que la tienda siga conectada.",
+};
+export const NO_FUNNEL = "Todavía no medimos visitas: falta conectar la analítica de la tienda";
+export const NO_MODULE_ACTIONS = "Todavía no hay propuestas de los agentes para este módulo.";
+
 function ModuloActivo({ mod, data }: { mod: ModuleInfo; data: DashboardData }) {
-  const kpis = mod.id === "paid-growth" ? data.paidGrowth.kpis : data.storeConversion.kpis;
+  const paid = mod.id === "paid-growth";
+  const block = paid ? data.paidGrowth : data.storeConversion;
+  const kpis = block.kpis;
   const actions = data.actions.filter((a) => a.moduleId === mod.id);
-  const block = mod.id === "paid-growth" ? data.paidGrowth : data.storeConversion;
+  const empty = paid ? EMPTY_PAID : EMPTY_STORE;
   return (
     <>
       <ExampleNote what={`${mod.name}`} show={isExample(mod, block, actions)} />
-      <section className="reveal" style={{ animationDelay: "80ms" }} aria-label="Indicadores del módulo">
-        <div className="kpi-grid kpi-grid-3">
-          {kpis.map((k, i) => (
-            <KpiCard key={k.id} kpi={k} featured={i === 0} showSpark />
-          ))}
+      {block.empty ? (
+        <div className="reveal" style={{ animationDelay: "80ms" }} data-empty={block.empty}>
+          <EmptyState title={empty.title}>{empty.text}</EmptyState>
         </div>
-      </section>
+      ) : (
+        <section className="reveal" style={{ animationDelay: "80ms" }} aria-label="Indicadores del módulo">
+          <div className="kpi-grid kpi-grid-3">
+            {kpis.map((k, i) => (
+              <KpiCard key={k.id} kpi={k} featured={i === 0} showSpark />
+            ))}
+          </div>
+        </section>
+      )}
       <div className="module-grid reveal" style={{ animationDelay: "160ms" }}>
-        {mod.id === "paid-growth" ? <Campaigns data={data} /> : <Funnel data={data} />}
+        {paid ? !block.empty && <Campaigns data={data} /> : <Funnel data={data} />}
         <section className="card panel" aria-labelledby="mod-actions">
           <p className="label">De los agentes</p>
           <h2 id="mod-actions" className="card-title">Propuestas del módulo</h2>
-          <ul className="queue-list">
-            {actions.map((a) => (
-              <li key={a.id} className="queue-item">
-                <span className="queue-text">
-                  <span className="queue-title">{a.title}</span>
-                  <span className="queue-meta">{agentName(data, a.agentId)}</span>
-                </span>
-                <ActionChip status={a.status} />
-              </li>
-            ))}
-          </ul>
+          {actions.length === 0 ? (
+            <p className="queue-meta">{NO_MODULE_ACTIONS}</p>
+          ) : (
+            <ul className="queue-list">
+              {actions.map((a) => (
+                <li key={a.id} className="queue-item">
+                  <span className="queue-text">
+                    <span className="queue-title">{a.title}</span>
+                    <span className="queue-meta">{agentName(data, a.agentId)}</span>
+                  </span>
+                  <ActionChip status={a.status} />
+                </li>
+              ))}
+            </ul>
+          )}
           <a className="btn btn-link queue-link" href="#/bandeja">Decidir en la bandeja →</a>
         </section>
       </div>
@@ -139,14 +163,18 @@ function Campaigns({ data }: { data: DashboardData }) {
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.id} className={c.purchases === 0 ? "row-flag" : undefined}>
+              <tr key={c.id} className={c.flag === "sin-compras" ? "row-flag" : undefined} data-flag={c.flag ?? "ninguna"}>
                 <th scope="row">{c.name}</th>
                 <td className="num">{formatCurrency(c.spend, data.currency)}</td>
                 <td className="num">{formatCount(c.purchases)}</td>
                 <td className="num">
-                  <span className={`ratio ${c.efficiency >= 1 ? "ratio-ok" : "ratio-low"}`}>{formatRatio(c.efficiency)}</span>
+                  {c.efficiency === null ? (
+                    <span className="ratio" title="Meta no informó el valor de estas compras">Sin dato</span>
+                  ) : (
+                    <span className={`ratio ${c.flag ? "ratio-low" : "ratio-ok"}`}>{formatRatio(c.efficiency)}</span>
+                  )}
                 </td>
-                <td className="num">{c.cpa === null ? "Sin compras" : formatCurrency(c.cpa, data.currency)}</td>
+                <td className="num">{c.cpa === null ? "—" : formatCurrency(c.cpa, data.currency)}</td>
               </tr>
             ))}
           </tbody>
@@ -163,6 +191,9 @@ function Funnel({ data }: { data: DashboardData }) {
     <section className="card panel" aria-labelledby="funnel-title">
       <p className="label">{formatWindow(data.range.from, data.range.to)}</p>
       <h2 id="funnel-title" className="card-title">De la visita a la compra</h2>
+      {steps.length === 0 ? (
+        <p className="queue-meta" data-testid="embudo-vacio">{NO_FUNNEL}.</p>
+      ) : (
       <ol className="funnel">
         {steps.map((s) => (
           <li key={s.label} className="funnel-step">
@@ -177,6 +208,7 @@ function Funnel({ data }: { data: DashboardData }) {
           </li>
         ))}
       </ol>
+      )}
     </section>
   );
 }

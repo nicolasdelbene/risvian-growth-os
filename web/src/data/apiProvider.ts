@@ -19,7 +19,7 @@ const isArr = Array.isArray;
 
 /** Chequeo de forma mínimo: lo que las pantallas leen sin preguntar. */
 export function isDashboardData(x: unknown): x is DashboardData {
-  if (!isObj(x) || !isObj(x.brand) || !isObj(x.range) || !isObj(x.priority)) return false;
+  if (!isObj(x) || !isObj(x.brand) || !isObj(x.range) || !(x.priority === null || isObj(x.priority))) return false;
   if (typeof x.brand.id !== "string" || typeof x.brand.name !== "string" || typeof x.currency !== "string") return false;
   if (typeof x.range.from !== "string" || typeof x.range.to !== "string") return false;
   for (const k of ["kpis", "daily", "alerts", "notices", "modules", "agents", "actions", "reports"]) {

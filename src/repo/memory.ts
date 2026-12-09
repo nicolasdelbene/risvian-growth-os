@@ -47,12 +47,12 @@ export function memoryRepository(): Repository {
     async listRecommendations(brandId) {
       return of(recs, brandId);
     },
-    async decideRecommendation(brandId, id, status) {
+    async decideRecommendation(brandId, id, status, at = new Date().toISOString()) {
       const entry = [...recs.entries()].find(([k, r]) => k.startsWith(`${brandId}\u0000`) && r.id === id);
       if (!entry) return { result: "not-found" };
       const [key, rec] = entry;
       if (rec.status !== "proposed") return { result: "conflict", record: structuredClone(rec) };
-      const next = { ...rec, status };
+      const next = { ...rec, status, decidedAt: at };
       recs.set(key, next);
       return { result: "ok", record: structuredClone(next) };
     },

@@ -36,7 +36,9 @@ for (let i = 0; i < DAYS; i++) {
   for (const c of CAMPAIGNS) {
     const spend = Math.round((c.base * wave) / 100) * 100;
     const dry = c.dry && i >= c.dry[0] && i <= c.dry[1];
-    adDays.push({ date: d, campaignId: c.id, campaignName: c.name, spend, purchases: dry ? 0 : Math.max(1, Math.round(spend / c.cpa)), currency: "ARS" });
+    const purchases = dry ? 0 : Math.max(1, Math.round(spend / c.cpa));
+    // Spec 021: valor atribuido sintético, para ver el retorno por campaña en local.
+    adDays.push({ date: d, campaignId: c.id, campaignName: c.name, spend, purchases, purchaseValue: purchases * Math.round(34000 * wave), currency: "ARS" });
   }
 }
 

@@ -26,8 +26,9 @@ flowchart TD
   ADS -- si --> AA[Analista de Ads, aislado]
   AG --> STO{Tiendanube leido hoy?}
   STO -- si --> SA[Analista de tienda, aislado]
-  AA --> REC[saveRecommendations: proposed, idempotente]
-  SA --> REC
+  AA --> NRP[sin las decididas en los ultimos 14 dias]
+  SA --> NRP
+  NRP --> REC[saveRecommendations: proposed, idempotente]
 ```
 
 ## Purpose
@@ -130,3 +131,15 @@ Evals: S020-C2
 #### Scenario: Segunda corrida con una aprobada
 - WHEN se aprueba una recomendación y el proceso diario vuelve a correr el mismo día
 - THEN la cantidad y los ids de las recomendaciones son los mismos AND la aprobada sigue `approved`
+
+### Requirement: No vuelve a proponer lo que una persona decidió en los últimos 14 días
+El paso de agentes SHALL no guardar una recomendación cuya (regla, sujeto) fue aprobada o rechazada en los últimos `RECENT_DECISION_DAYS = 14` días contados desde `decidedAt` (o `createdAt` si falta), y SHALL volver a proponerla desde el día 14 después de la decisión.
+Evals: S021-C11
+
+#### Scenario: Decidida ayer
+- WHEN se aprueba una recomendación y el paso corre al día siguiente con la ventana corrida
+- THEN no hay una fila nueva `proposed` para esa (regla, sujeto) AND las no decididas se proponen igual
+
+#### Scenario: Pasados 14 días
+- WHEN el paso corre 14 días después de la decisión
+- THEN se guarda una fila nueva `proposed` para esa (regla, sujeto) AND la decidida conserva su estado

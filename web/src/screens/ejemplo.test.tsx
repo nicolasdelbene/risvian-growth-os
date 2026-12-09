@@ -1,5 +1,6 @@
-// Spec 010 · C5: lo que el Worker marca `source: "example"` se rotula "Ejemplo"; lo real no.
-// Los datos salen del propio Worker (workers/api) sobre un repositorio en memoria sintético.
+// Spec 010 · C5, con la regla de la spec 021: en modo API nada viene marcado `source: "example"`, así que
+// ninguna pantalla muestra el rótulo "Ejemplo"; lo que no se mide va vacío y lo no implementado es catálogo
+// "Próximamente". Los datos salen del propio Worker (workers/api) sobre un repositorio en memoria sintético.
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { memoryRepository } from "../../../src/repo/memory.ts";
@@ -41,28 +42,30 @@ const exampleRoutes: Route[] = [
 const realRoutes: Route[] = [{ name: "resumen" }, { name: "alertas" }, { name: "historial" }];
 
 describe("rótulo de ejemplo", () => {
-  it("las pantallas con contenido de ejemplo lo rotulan", async () => {
+  it("en modo API ninguna pantalla lleva el rótulo de ejemplo", async () => {
     const data = await workerData();
-    for (const r of exampleRoutes) {
+    for (const r of [...exampleRoutes, ...realRoutes]) {
       const out = html(r, data);
-      expect(out, JSON.stringify(r)).toContain(MARK);
-      expect(out, JSON.stringify(r)).toContain("Ejemplo");
+      expect(out, JSON.stringify(r)).not.toContain(MARK);
+      expect(out, JSON.stringify(r)).not.toContain(">Ejemplo<");
     }
   });
 
-  it("las pantallas de datos reales no llevan el rótulo y muestran los datos reales", async () => {
+  it("las pantallas de datos reales muestran los datos reales", async () => {
     const data = await workerData();
     expect(data.kpis.every((k) => !("source" in k))).toBe(true);
-    for (const r of realRoutes) expect(html(r, data), r.name).not.toContain(MARK);
     expect(html({ name: "resumen" }, data).replace(/\s|&nbsp;/g, "")).toContain("$81.234");
     expect(html({ name: "alertas" }, data)).toContain("Campaña real sintética");
     expect(html({ name: "historial" }, data)).toContain("Aviso real sintético");
+    expect(html({ name: "modulo", id: "paid-growth" }, data)).toContain("Campaña real sintética");
   });
 
-  it("en la prioridad, los indicadores reales quedan fuera del rótulo", async () => {
-    const out = html({ name: "prioridad" }, await workerData());
-    expect(out.indexOf(MARK)).toBeLessThan(out.indexOf("Cómo viene el período"));
-    expect(out.split(MARK)).toHaveLength(2);
+  it("lo no implementado es catálogo Próximamente, sin corridas ni cifras", async () => {
+    const data = await workerData();
+    expect(html({ name: "modulo", id: "retention" }, data)).toContain("Próximamente");
+    const agente = html({ name: "agente", id: "estratega" }, data);
+    expect(agente).toContain("Este agente todavía no trabaja en tu marca");
+    expect(agente).not.toContain("Última corrida");
   });
 
   it("el fixture sin marcas no muestra el rótulo en ninguna pantalla", () => {

@@ -13,7 +13,7 @@ import { clearSession, loadSession, readBrand, saveBrand, touchSession, type KV 
 import { IngresandoView, IngresoView, MarcasView } from "./screens/Ingreso.tsx";
 import type { DataProvider } from "./data/provider.ts";
 import { activeAlerts } from "./lib/alerts.ts";
-import { applyDecisions, decide, pendingBadge, undo, type Decision, type Decisions } from "./lib/queue.ts";
+import { applyDecisions, applyRecStatuses, decide, pendingBadge, undo, type Decision, type Decisions } from "./lib/queue.ts";
 import { parseRoute, type Route } from "./lib/routes.ts";
 import { useDashboard, type Load } from "./lib/useDashboard.ts";
 import { AccesoView, type AccessError } from "./screens/Acceso.tsx";
@@ -35,6 +35,11 @@ export function withDecisions(state: Load<DashboardData>, decisions: Decisions):
     : state;
 }
 
+/** Spec 021, modo API: una decisión de la bandeja va al API como la de la Prioridad (spec 020). */
+export function decideOnApi(panel: RecsPanel | undefined, id: string, d: Decision): void {
+  panel?.onDecide(id, d === "aprobado" ? "approved" : "rejected");
+}
+
 export function Screen({
   route,
   state,
@@ -43,6 +48,7 @@ export function Screen({
   onDecide,
   onUndo,
   recs,
+  live = false,
 }: {
   route: Route;
   state: Load<DashboardData>;
@@ -52,6 +58,8 @@ export function Screen({
   onUndo?: (id: string) => void;
   /** Spec 020, modo API: recomendaciones reales para la Prioridad. Sin esto, la Prioridad del fixture. */
   recs?: RecsPanel;
+  /** Spec 021, modo API: la bandeja guarda en la base y no ofrece deshacer. */
+  live?: boolean;
 }) {
   switch (route.name) {
     case "prioridad":
@@ -65,7 +73,7 @@ export function Screen({
     case "historial":
       return <HistorialView state={state} onRetry={onRetry} />;
     case "bandeja":
-      return <BandejaView state={state} onRetry={onRetry} decisions={decisions} onDecide={onDecide} onUndo={onUndo} />;
+      return <BandejaView state={state} onRetry={onRetry} decisions={decisions} onDecide={onDecide} onUndo={onUndo} live={live} />;
     case "agentes":
       return <AgentesView state={state} onRetry={onRetry} />;
     case "agente":
@@ -396,15 +404,29 @@ function Panel({
     return () => window.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
-  const state = useMemo(() => withDecisions(loaded, decisions), [loaded, decisions]);
+  // Fixture: decisiones en memoria. Modo API (spec 021): la bandeja son recomendaciones reales; su estado es
+  // el que devolvió el API y decidir llama al API.
+  const state = useMemo(
+    () =>
+      demo
+        ? withDecisions(loaded, decisions)
+        : loaded.status === "ready"
+          ? { status: "ready" as const, data: { ...loaded.data, actions: applyRecStatuses(loaded.data.actions, recs.raw) } }
+          : loaded,
+    [demo, loaded, decisions, recs.raw],
+  );
   const ready = state.status === "ready" ? state.data : null;
+  const recsPanel = recs.panel;
   const onDecide = useCallback(
-    (id: string, d: Decision) => ready && setDecisions((prev) => decide(prev, ready.actions, id, d)),
-    [ready],
+    (id: string, d: Decision) => {
+      if (!demo) return decideOnApi(recsPanel, id, d);
+      if (ready) setDecisions((prev) => decide(prev, ready.actions, id, d));
+    },
+    [demo, ready, recsPanel],
   );
   const onUndo = useCallback((id: string) => setDecisions((prev) => undo(prev, id)), []);
-  // Fixture: acciones propuestas. Modo API: solo recomendaciones reales propuestas (spec 020); la bandeja
-  // sigue siendo de ejemplo, así que su insignia no lleva número y "Aprobar" lleva a la Prioridad.
+  // Fixture: acciones propuestas. Modo API: solo recomendaciones reales propuestas (spec 020). La insignia de
+  // la barra lateral sigue sin número en modo API y "Aprobar" lleva a la Prioridad, como en la spec 020.
   const pendingCount = ready ? pendingBadge(demo, ready.actions, recs.raw) : null;
 
   return (
@@ -437,7 +459,7 @@ function Panel({
         <main id="contenido" className="main" tabIndex={-1}>
           <div className="container">
             <PeriodFilter value={period} onChange={setPeriod} today={today} demo={demo} />
-            <Screen route={route} state={state} onRetry={retry} decisions={decisions} onDecide={onDecide} onUndo={onUndo} recs={recs.panel} />
+            <Screen route={route} state={state} onRetry={retry} decisions={decisions} onDecide={onDecide} onUndo={onUndo} recs={recs.panel} live={!demo} />
           </div>
         </main>
       </div>

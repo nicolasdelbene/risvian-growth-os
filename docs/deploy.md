@@ -24,7 +24,7 @@ Documentación de Cloudflare consultada: `docs/research/2026-12-08-cloudflare-wo
 
 ## 2. Base de datos
 
-Aplicar las migraciones de `db/migrations/` en orden (`0001_init.sql`, `0002_credentials_and_sent.sql`, `0003_brand_access.sql`, …; los agentes del proceso diario y las rutas `/api/recommendations` necesitan `0006_recommendations.sql`) en el SQL editor de Supabase o con `supabase db push`. Anotar la URL del proyecto (`SUPABASE_URL`) y la clave de servicio.
+Aplicar las migraciones de `db/migrations/` en orden (`0001_init.sql`, `0002_credentials_and_sent.sql`, `0003_brand_access.sql`, …; los agentes del proceso diario y las rutas `/api/recommendations` necesitan `0006_recommendations.sql`; el código de la spec 021 escribe `ad_days.purchase_value` y `recommendations.decided_at`, así que `0007_purchase_value_and_decided_at.sql` va aplicada **antes** de desplegar: sin ella fallan la sincronización de Meta y las decisiones del panel) en el SQL editor de Supabase o con `supabase db push`. Anotar la URL del proyecto (`SUPABASE_URL`) y la clave de servicio.
 
 ## 3. Secretos
 

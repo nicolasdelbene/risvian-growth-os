@@ -141,7 +141,8 @@ test("C3 el panel de agentes de la marca deja activos solo a los dos agentes rea
   const data = await buildDashboard(deps.repo, A, { from: "2026-12-01", to: "2026-12-07" });
   const active = data!.agents.filter((a) => a.status === "activo").map((a) => a.id).sort();
   assert.deepEqual(active, ["analista-ads", "analista-tienda"]);
-  assert.ok(data!.agents.every((a) => a.source === "example"));
+  // Spec 021: catálogo sin rótulo de ejemplo; los no implementados, sin corrida ni recomendaciones.
+  assert.ok(data!.agents.every((a) => !("source" in a)));
   assert.equal(data!.agents.find((a) => a.id === "creativo")?.status, "despues-del-curso");
   assert.equal(data!.agents.find((a) => a.id === "estratega")?.status, "proximamente");
 });
@@ -202,7 +203,11 @@ test("C4 con PostgREST falso: solo habla con la base, PATCH atómico desde propo
   const patch = urls.find((u) => u.method === "PATCH")!;
   assert.match(patch.url, new RegExp(`brand_id=eq\\.${A}`));
   assert.match(patch.url, /status=eq\.proposed/);
-  assert.deepEqual(JSON.parse(patch.body!), { status: "approved" });
+  // Spec 021: la decisión guarda también cuándo se tomó (la ventana de no repetir cuenta desde ahí).
+  const body = JSON.parse(patch.body!) as { status: string; decided_at: string };
+  assert.deepEqual(Object.keys(body).sort(), ["decided_at", "status"]);
+  assert.equal(body.status, "approved");
+  assert.ok(!Number.isNaN(Date.parse(body.decided_at)));
   assert.ok(urls.length > 0 && urls.every((u) => u.url.startsWith("https://base.ejemplo.test/rest/v1/")));
   assert.ok(!urls.some((u) => /tiendanube|facebook|graph\.|meta\.com/.test(u.url)));
 });
