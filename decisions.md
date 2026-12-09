@@ -476,6 +476,12 @@
 **Por qué**: los números siguen a las specs y no al orden de merge: 0003 es de la spec 010, 0005 de la 013 y la spec 011 reserva `0004_brand_members.sql`. Sin credenciales del modelo la spec pide plantilla, no un error.
 **La invalidaría**: que la herramienta de migraciones exija números contiguos.
 
+## 2026-12-08 · [meta-connection] El vencimiento del token de Meta se guarda en `updated_at` como vencimiento menos 60 días
+
+**Qué se decide**: `brand_credentials` no tiene columna de vencimiento y la spec 016 no agrega migración. `supabaseTokenStore` escribe `updated_at = vencimiento - 60 días` y lee `vencimiento = updated_at + 60 días`. El `?brand=` del botón es el `brand_id` (uuid). La fila nueva nace con `store_or_account_id` vacío; una existente lo conserva.
+**Por qué**: mantiene el formato que lee `workers/daily` sin tocar el esquema y el vencimiento hace ida y vuelta exacto. Una columna propia habría exigido una migración que la spec deja fuera.
+**La invalidaría**: que se agregue una columna de vencimiento a `brand_credentials`, o que otra escritura de `updated_at` (como `setCredentialStatus` del proceso diario) pise el vencimiento y adelante o atrase la renovación.
+
 ## 2026-12-08 · [panel] El modo API usa el día local de Argentina y el reloj se inyecta por `AppConfig.clock`
 
 **Qué se decide**: en modo API los períodos terminan en el día UTC−3 del reloj inyectado (por defecto `new Date()`); el fixture sigue con `TODAY` fijo. El contador de pendientes solo existe con el fixture. `.gitignore` ignora `/data/` y no `data/`.
