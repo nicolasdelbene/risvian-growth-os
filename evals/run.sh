@@ -796,5 +796,38 @@ s014_c7
 s014_c8
 s014_c9
 
+# ---- Spec 016 · punto de entrada del Worker de Meta y token persistente ----
+
+# C1: los tests nuevos y los existentes de workers/meta/ pasan; meta.test.ts sigue con sus 7 tests.
+s016_c1() {
+  local out n
+  if ! out=$($NODE --test workers/meta/ 2>&1); then ko S016-C1; ev "$out"; return; fi
+  n=$(printf '%s\n' "$out" | sed -n -E 's/^(ℹ|#) pass ([0-9]+)$/\2/p')
+  [ "${n:-0}" -ge 12 ] || { ko S016-C1; ev "pasan ${n:-0} tests en workers/meta/, se esperan al menos 12"; return; }
+  s002_test S016-C1 workers/meta/src/meta.test.ts 7
+}
+
+# C7: wrangler.toml sin secretos; el manual y el checklist listan lo nuevo (SUPABASE_SERVICE_KEY, SUPABASE_URL, /health).
+s016_c7() {
+  local bad=0 f=workers/meta/wrangler.toml
+  grep -vE '^[[:space:]]*#' "$f" | grep -iE '(SECRET|TOKEN|KEY)[A-Z_]*[[:space:]]*=[[:space:]]*"[^"]+"' | grep -q . && { bad=1; ev "$f: asignación con valor a un nombre de secreto"; }
+  grep -qE 'eyJ[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9]+|sbp_[a-f0-9]{20,}|EAA[A-Za-z0-9]{20,}' "$f" && { bad=1; ev "$f: valor con forma de clave"; }
+  grep -qE '^#.*SUPABASE_SERVICE_KEY' "$f" || { bad=1; ev "$f no declara SUPABASE_SERVICE_KEY entre los secretos"; }
+  grep -qE '^SUPABASE_URL = ""' "$f" || { bad=1; ev "$f no declara SUPABASE_URL vacía"; }
+  grep -qE '^\| meta \| SUPABASE_SERVICE_KEY \|' docs/deploy.md || { bad=1; ev "el manual no lista meta · SUPABASE_SERVICE_KEY"; }
+  grep -qE '^\| meta \| SUPABASE_URL \|' docs/deploy.md || { bad=1; ev "el manual no lista meta · SUPABASE_URL"; }
+  grep -qF 'SUPABASE_SERVICE_KEY' workers/meta/src/index.ts || { bad=1; ev "el código de meta no usa SUPABASE_SERVICE_KEY"; }
+  grep -q 'oauth/meta/health' docs/deploy-checklist.md || { bad=1; ev "el checklist no menciona /health de meta"; }
+  if [ "$bad" = 0 ]; then ok S016-C7; ev "wrangler.toml de meta sin secretos; manual y checklist al día"; else ko S016-C7; fi
+}
+
+s016_c1
+s002_test S016-C2 workers/meta/src/entry.test.ts 1 '^S016-C2 '
+s002_test S016-C3 workers/meta/src/entry.test.ts 1 '^S016-C3 '
+s002_test S016-C4 workers/meta/src/entry.test.ts 1 '^S016-C4 '
+s002_test S016-C5 workers/meta/src/entry.test.ts 1 '^S016-C5 '
+s002_test S016-C6 workers/meta/src/entry.test.ts 1 '^S016-C6 '
+s016_c7
+
 printf '%s pasan · %s fallan\n' "$passed" "$failed"
 [ "$failed" = "0" ]

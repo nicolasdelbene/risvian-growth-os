@@ -15,6 +15,7 @@ flowchart TD
   BS --> PG[(Postgres Supabase)]
   BTN[botón conectar] --> MC[meta-connection]
   MC --> META
+  MC --> PG
   TNB[Tiendanube botón y webhooks] --> TC[tiendanube-connection]
   TC --> TS[TokenStore con token cifrado]
   PG --> BA[brand-api]
@@ -97,20 +98,21 @@ Tests: `node --experimental-strip-types --test src/agents/ src/repo/`.
 
 ## Conexión de Meta (`workers/meta/`)
 
-Funciones puras `Request` -> `Response` para un Cloudflare Worker; `fetch`, almacenamiento y reloj se inyectan. Sin despliegue, sin base real.
+Worker de Cloudflare con `export default { fetch, scheduled }` (`createWorker`); `fetch`, almacenamiento y reloj se inyectan. El token queda en `brand_credentials` (`source = 'meta'`), cifrado con el módulo común y legible por `workers/daily`. Sin desplegar: los tests usan PostgREST y Meta falsos.
 
 | Pieza | Ruta |
 |---|---|
-| Enrutador (`route`) | `workers/meta/src/index.ts` |
+| Punto de entrada (`default` con `fetch` y `scheduled`, `createWorker`), enrutador (`route`) y `GET /health` | `workers/meta/src/index.ts` |
 | `start` y `callback` (OAuth) | `workers/meta/src/oauth.ts` |
 | `state` firmado con HMAC, vence a los 10 minutos | `workers/meta/src/state.ts` |
 | Canje de código y extensión del token (Graph `v27.0`) | `workers/meta/src/meta-api.ts` |
 | Renovación (`refreshIfDue`, ventana de 10 días, `needsReconnect`) | `workers/meta/src/refresh.ts` |
+| `TokenStore` sobre `brand_credentials` por PostgREST (`brand` = `brand_id`; el vencimiento va en `updated_at` como vencimiento menos 60 días; `store_or_account_id` nace vacío y se conserva) | `workers/meta/src/store-supabase.ts` |
 | `TokenStore` y `memoryStore`; el cifrado es el módulo común `src/crypto/credentials.ts` (formato `<iv>.<cifrado>`) | `workers/meta/src/store.ts` |
 | Configuración de ejemplo sin valores | `workers/meta/wrangler.toml` |
 | Fuentes de Meta y puntos abiertos | `docs/research/2026-12-08-meta-oauth.md` |
 
-Secretos del Worker (`META_APP_SECRET`, `STATE_SECRET`, `TOKEN_KEY`): solo como secretos de Wrangler. Tests: `node --experimental-strip-types --test workers/meta/`.
+Secretos del Worker (`META_APP_SECRET`, `STATE_SECRET`, `TOKEN_KEY`, `SUPABASE_SERVICE_KEY`): solo como secretos de Wrangler; `SUPABASE_URL` es variable. `TOKEN_KEY` debe ser la misma clave que `CRED_ENC_KEY` de `daily`. `scheduled` solo registra conteos. Tests: `node --experimental-strip-types --test workers/meta/` (`entry.test.ts` es el de la spec 016).
 
 ## Runtime
 
@@ -231,10 +233,10 @@ Cinco piezas, cada una con su `wrangler.toml` sin secretos:
 | panel (Worker con assets de `web/dist`, modo SPA) | `web/wrangler.toml` | dominio `app.risvian.com` |
 | `api` | `workers/api/wrangler.toml` | routes `api.risvian.com/api/*`, `/health` |
 | `tiendanube` | `workers/tiendanube/wrangler.toml` | routes `api.risvian.com/oauth/tiendanube/*`, `/webhooks/tiendanube/*` |
-| `meta` | `workers/meta/wrangler.toml` | route `api.risvian.com/oauth/meta/*`; cron `0 6 * * *` |
+| `meta` | `workers/meta/wrangler.toml` | route `api.risvian.com/oauth/meta/*`; cron `0 6 * * *`; `/health` en `/oauth/meta/health` y en su `workers.dev` |
 | `daily` | `workers/daily/wrangler.toml` | sin route; cron `0 11 * * *`; `/health` en su `workers.dev` |
 
-- `scripts/deploy.sh <pieza|all> [--dry-run]`: variables no secretas obligatorias del entorno (`SUPABASE_URL` en `api` y `daily`, `META_APP_ID` en `meta`, `VITE_API_URL` en `web`) pasadas con `--var`; con `--dry-run` no llama a `wrangler` ni a `npm`.
+- `scripts/deploy.sh <pieza|all> [--dry-run]`: variables no secretas obligatorias del entorno (`SUPABASE_URL` en `api` y `daily`, `META_APP_ID` y `SUPABASE_URL` en `meta`, `VITE_API_URL` en `web`) pasadas con `--var`; con `--dry-run` no llama a `wrangler` ni a `npm`.
 - Secretos: `wrangler secret put`; la tabla pieza → nombre → origen está en `docs/deploy.md`.
 - `.wrangler/` está en `.gitignore`.
-- Abiertos (en `docs/deploy.md`): `workers/meta/src/index.ts` no exporta `default` (no se puede servir ni correr su cron); `tiendanube` guarda tokens en memoria.
+- Abiertos (en `docs/deploy.md`): `tiendanube` guarda tokens en memoria; la cuenta publicitaria de Meta (`store_or_account_id`) no se carga desde el botón.
