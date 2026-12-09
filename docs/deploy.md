@@ -5,9 +5,9 @@ Cinco piezas, todas en Cloudflare (plan gratis alcanza para empezar):
 | Pieza | Qué es | Dónde queda |
 |---|---|---|
 | `web` | el panel (archivos estáticos) | `app.risvian.com` |
-| `api` | los datos del panel | `api.risvian.com/api/*` y `/health` |
+| `api` | los datos del panel y el ingreso por email | `api.risvian.com/api/*`, `/auth/*` y `/health` |
 | `tiendanube` | conexión de Tiendanube y webhooks | `api.risvian.com/oauth/tiendanube/*` y `/webhooks/tiendanube/*` |
-| `meta` | conexión de Meta | `api.risvian.com/oauth/meta/*` |
+| `meta` | conexión de Meta y renovación diaria del token (cron 06:00 UTC) | `api.risvian.com/oauth/meta/*`; `/health` en `/oauth/meta/health` y en su `workers.dev` |
 | `daily` | el proceso diario (corre solo, 11:00 UTC) | sin dirección pública salvo `/health` en su `workers.dev` |
 
 Los dominios (`app.risvian.com`, `api.risvian.com`) son los previstos. Para cambiarlos: editar `routes`, `ALLOWED_ORIGIN` y `REDIRECT_URI` en los `wrangler.toml`.
@@ -33,6 +33,8 @@ Se cargan una vez por Worker, con `wrangler secret put <NOMBRE> --config <archiv
 | Pieza | Secreto | De dónde sale |
 |---|---|---|
 | api | SUPABASE_SERVICE_KEY | Supabase, Project Settings, API, clave de servicio |
+| api | SUPABASE_PUBLISHABLE_KEY | Supabase, Project Settings, API Keys, clave publicable (`sb_publishable_...`); la usa solo el Worker para el ingreso por email |
+| api | AUTH_REDIRECT_URL | la URL del panel adonde vuelve el enlace del email (`https://app.risvian.com/`); la misma que se carga en Supabase Auth |
 | daily | SUPABASE_SERVICE_KEY | la misma clave de Supabase |
 | daily | CRED_ENC_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`); la misma con la que se cifran las credenciales de las marcas |
 | daily | TELEGRAM_BOT_TOKEN | @BotFather en Telegram |
@@ -40,10 +42,12 @@ Se cargan una vez por Worker, con `wrangler secret put <NOMBRE> --config <archiv
 | daily | ANTHROPIC_API_KEY | consola de Anthropic, API Keys (informe semanal con IA; sin ella usa la plantilla) |
 | tiendanube | TN_CLIENT_ID | portal de socios de Tiendanube, datos de la app |
 | tiendanube | TN_CLIENT_SECRET | portal de socios de Tiendanube, datos de la app |
-| tiendanube | TOKEN_ENC_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`) |
+| tiendanube | TOKEN_ENC_KEY | la misma clave de 32 bytes en base64 que `CRED_ENC_KEY` de `daily` (el proceso diario descifra lo que guarda este Worker) |
+| tiendanube | SUPABASE_SERVICE_KEY | la misma clave de Supabase |
 | meta | META_APP_SECRET | developers.facebook.com, la app, Configuración básica |
 | meta | STATE_SECRET | texto aleatorio largo (`openssl rand -base64 32`) |
-| meta | TOKEN_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`) |
+| meta | TOKEN_KEY | clave propia de 32 bytes en base64 (`openssl rand -base64 32`); la misma que `CRED_ENC_KEY` de `daily`, para que el proceso diario lea el token que guarda el botón |
+| meta | SUPABASE_SERVICE_KEY | la misma clave de servicio de Supabase (el token queda en `brand_credentials`) |
 
 Ejemplo:
 
@@ -61,8 +65,10 @@ Las pasa `scripts/deploy.sh` con `--var NOMBRE:valor`, leídas del entorno. No s
 |---|---|---|
 | api | SUPABASE_URL | URL del proyecto de Supabase |
 | daily | SUPABASE_URL | la misma URL |
+| tiendanube | SUPABASE_URL | la misma URL |
 | daily | EMAIL_FROM | remitente verificado en Resend (opcional) |
 | meta | META_APP_ID | id de la app de Meta |
+| meta | SUPABASE_URL | la misma URL |
 | web | VITE_API_URL | `https://api.risvian.com` (se incorpora al construir el panel; sin ella el panel muestra datos de ejemplo) |
 
 Ya fijadas en el `wrangler.toml`: `ALLOWED_ORIGIN` (`https://app.risvian.com`) en `api`, `REDIRECT_URI` (`https://api.risvian.com/oauth/meta/callback`) en `meta`.
@@ -96,8 +102,11 @@ La carpeta `.wrangler/` que crea la herramienta queda fuera del repo (`.gitignor
 | Portal de socios de Tiendanube | Webhooks de privacidad: customers-redact | `https://api.risvian.com/webhooks/tiendanube/customers-redact` |
 | Portal de socios de Tiendanube | Webhooks de privacidad: customers-data-request | `https://api.risvian.com/webhooks/tiendanube/customers-data-request` |
 | App de Meta, Facebook Login | URI de redireccionamiento de OAuth válidos | `https://api.risvian.com/oauth/meta/callback` |
+| Supabase, Authentication, URL Configuration | Redirect URLs | `https://app.risvian.com/` (igual a `AUTH_REDIRECT_URL`) |
 
 La de Meta tiene que ser idéntica a `REDIRECT_URI`.
+
+Para conectar una marca a Tiendanube se le da el enlace `https://api.risvian.com/oauth/tiendanube/start?brand=<uuid de la marca>`: lleva al diálogo de Tiendanube con un `state` firmado que vence a los 10 minutos, y al autorizar el token queda cifrado en `brand_credentials`. Sin `state` válido el callback responde 400.
 
 ## 7. Verificar
 
@@ -105,7 +114,6 @@ Seguir `docs/deploy-checklist.md`. La primera prueba es `https://api.risvian.com
 
 ## Abierto
 
-- ❓ `workers/meta/src/index.ts` exporta `route` pero no un `default` con `fetch` y `scheduled`: `wrangler deploy` de `meta` no va a poder servir `/oauth/meta/*` ni correr su cron hasta que una spec agregue ese punto de entrada. Lo cierra una spec nueva de `meta`.
-- ❓ `tiendanube` guarda los tokens en memoria (`memoryStore`): se pierden al reiniciar el Worker. Lo cierra la spec que lo conecte a Supabase.
-- ❓ Solo `api` y `daily` responden `/health`; `tiendanube` y `meta` se verifican con el 404 de la raíz y la redirección de `start` (ver checklist).
+- ❓ El botón de Meta se arma con `?brand=<brand_id>` (el id de la marca en `brands`). La fila de `brand_credentials` nace con `store_or_account_id` vacío: la cuenta publicitaria se carga aparte hasta que una spec la resuelva.
+- ❓ `api`, `daily`, `meta` y `tiendanube` responden `/health`, pero la ruta `api.risvian.com/health` es de `api`: el de `tiendanube` se verifica en su `workers.dev`; el de `meta` en `api.risvian.com/oauth/meta/health`.
 - ❓ Si el plan gratis alcanza para los cuatro Workers y el cron de `meta` (límite de crons por cuenta) no se verificó con la cuenta real.

@@ -4,8 +4,9 @@
 import { createServer } from "node:http";
 import { memoryRepository } from "../../../src/repo/memory.ts";
 import type { AdDay, Order } from "../../../src/types.ts";
-import { memoryAccessStore } from "../src/auth.ts";
-import { handle } from "../src/index.ts";
+import { memoryAccessStore, memoryMemberStore, type Jwk } from "../src/auth.ts";
+import type { AuthGateway } from "../src/gotrue.ts";
+import { handle, type Deps } from "../src/index.ts";
 import { memoryApiRepository } from "../src/repo.ts";
 
 export const DEMO_TOKEN = "demo-token-sintetico-local-0001";
@@ -48,12 +49,55 @@ await core.saveAlerts(BRAND, [
 ]);
 const access = memoryAccessStore();
 await access.add(BRAND, DEMO_TOKEN);
-const deps = { access, repo: memoryApiRepository(core, { [BRAND]: "Marca demo sintética" }), allowedOrigin: ORIGIN };
+
+// Ingreso por email (spec 011) sin Supabase: el "email" es una línea en esta consola con el enlace, y la
+// sesión es un JWT ES256 firmado con una clave generada al arrancar. Email invitado: DEMO_EMAIL.
+export const DEMO_EMAIL = "demo@ejemplo.test";
+const members = memoryMemberStore();
+members.invite(DEMO_EMAIL, BRAND, "admin");
+const pair = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+const jwk = { ...((await crypto.subtle.exportKey("jwk", pair.publicKey)) as Jwk), kid: "dev", alg: "ES256" };
+const b64 = (x: unknown) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).toString("base64url");
+const pending = new Map<string, string>();
+const users = new Map<string, string>();
+async function issue(email: string) {
+  const sub = users.get(email) ?? crypto.randomUUID();
+  users.set(email, sub);
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const head = `${b64({ alg: "ES256", typ: "JWT", kid: "dev" })}.${b64({ sub, email, aud: "authenticated", exp })}`;
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, new TextEncoder().encode(head));
+  return { accessToken: `${head}.${Buffer.from(sig).toString("base64url")}`, refreshToken: `dev-${email}`, expiresAt: exp, email };
+}
+const gateway: AuthGateway = {
+  async sendLink(email) {
+    const code = crypto.randomUUID();
+    pending.set(code, email);
+    console.log(`Enlace para ${email}: ${ORIGIN}/?code=${code}`);
+  },
+  async exchange(code) {
+    const email = pending.get(code);
+    pending.delete(code);
+    return email ? issue(email) : "vencido";
+  },
+  async refresh(rt) {
+    return rt.startsWith("dev-") ? issue(rt.slice(4)) : "vencido";
+  },
+  async logout() {},
+};
+const deps: Deps = {
+  access,
+  repo: memoryApiRepository(core, { [BRAND]: "Marca demo sintética" }),
+  allowedOrigin: ORIGIN,
+  login: { jwks: { get: async () => ({ keys: [jwk] }) }, members, gateway, now: () => Date.now() },
+};
 
 createServer(async (req, res) => {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
-  const out = await handle(new Request(`http://localhost:${PORT}${req.url}`, { method: req.method, headers }), deps);
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  const body = req.method === "POST" ? Buffer.concat(chunks) : undefined;
+  const out = await handle(new Request(`http://localhost:${PORT}${req.url}`, { method: req.method, headers, body }), deps);
   res.writeHead(out.status, Object.fromEntries(out.headers));
   res.end(Buffer.from(await out.arrayBuffer()));
-}).listen(PORT, () => console.log(`API sintética en http://localhost:${PORT} · origen permitido ${ORIGIN} · token ${DEMO_TOKEN}`));
+}).listen(PORT, () => console.log(`API sintética en http://localhost:${PORT} · origen permitido ${ORIGIN} · token ${DEMO_TOKEN} · email invitado ${DEMO_EMAIL}`));

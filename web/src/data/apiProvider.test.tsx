@@ -105,11 +105,13 @@ describe("apiProvider", () => {
     expect(readToken(s)).toBeNull();
   });
 
-  it("con API y sin token muestra la pantalla de acceso; con token, el panel; sin API, el panel del fixture", () => {
+  it("con API y sin token muestra el ingreso (con el código de la marca como respaldo); con token, el panel; sin API, el panel del fixture", () => {
     vi.stubGlobal("window", { location: { hash: "#/prioridad" } });
     const { f, calls } = fakeFetch(() => new Response("{}"));
+    // Spec 011: la entrada principal es el ingreso por email; el código de la marca queda a un clic.
     const access = renderToString(<App config={{ apiUrl: "https://api.ejemplo.test", storage: memoryStorage(), fetch: f }} />);
-    expect(access).toContain("Código de acceso");
+    expect(access).toContain("Mandame el enlace");
+    expect(access).toContain("Entrar con el código");
     expect(access).not.toContain("Prioridad de la semana");
     const panel = renderToString(
       <App config={{ apiUrl: "https://api.ejemplo.test", storage: memoryStorage({ [TOKEN_KEY]: TOKEN }), fetch: f }} />,

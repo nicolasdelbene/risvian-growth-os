@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { encryptCredential as encrypt, decryptCredential as decrypt } from "../../../src/crypto/credentials.ts";
 import { verifyHmac } from "./crypto.ts";
 import { memoryStore } from "./store.ts";
+import { signState } from "./state.ts";
 import worker, { type Env } from "./index.ts";
 
 // Todos los valores son sintéticos.
@@ -25,7 +26,9 @@ const noLeak = async (r: Response) => {
   const t = await r.clone().text();
   for (const v of SENSITIVE) assert.ok(!t.includes(v), "filtra un valor sensible");
 };
-const cb = (code = "abc") => new Request(`https://x.test/oauth/tiendanube/callback${code ? `?code=${code}` : ""}`);
+const BRAND = "11111111-1111-4111-8111-111111111111";
+// Desde la spec 017 el callback exige un `state` firmado; estas pruebas llevan uno válido.
+const cb = async (code = "abc") => new Request(`https://x.test/oauth/tiendanube/callback?state=${await signState(SECRET, BRAND, Date.now())}${code ? `&code=${code}` : ""}`);
 
 test("C2 encrypt/decrypt hacen ida y vuelta; otra clave falla", async () => {
   const blob = await encrypt(TOKEN, KEY);
@@ -44,7 +47,7 @@ test("C3 verifyHmac acepta firma correcta y rechaza alterada", async () => {
 
 test("C4 callback con código válido guarda el token cifrado y responde 200", async () => {
   const store = memoryStore();
-  const res = await worker.fetch(cb(), env, { fetch: okFetch, store });
+  const res = await worker.fetch(await cb(), env, { fetch: okFetch, store });
   assert.equal(res.status, 200);
   await noLeak(res);
   const saved = await store.get("777");
@@ -54,13 +57,13 @@ test("C4 callback con código válido guarda el token cifrado y responde 200", a
 
 test("C5 callback sin code responde 400; con falla del intercambio responde 502 sin detalle", async () => {
   const store = memoryStore();
-  assert.equal((await worker.fetch(cb(""), env, { fetch: okFetch, store })).status, 400);
+  assert.equal((await worker.fetch(await cb(""), env, { fetch: okFetch, store })).status, 400);
   const bad = (async () => { throw new Error(`boom ${TOKEN} ${SECRET}`); }) as unknown as typeof fetch;
-  const r502 = await worker.fetch(cb(), env, { fetch: bad, store });
+  const r502 = await worker.fetch(await cb(), env, { fetch: bad, store });
   assert.equal(r502.status, 502);
   assert.ok(!(await r502.text()).includes("boom"));
   const notOk = (async () => new Response(`detalle-interno ${TOKEN}`, { status: 400 })) as unknown as typeof fetch;
-  const r2 = await worker.fetch(cb(), env, { fetch: notOk, store });
+  const r2 = await worker.fetch(await cb(), env, { fetch: notOk, store });
   assert.equal(r2.status, 502);
   assert.ok(!(await r2.text()).includes("detalle-interno"));
   assert.equal(await store.get("777"), null);
@@ -94,9 +97,9 @@ test("C8 ningún valor de prueba aparece en respuestas ni errores", async () => 
   const bad = (async () => { throw new Error(`boom ${TOKEN} ${SECRET} ${KEY}`); }) as unknown as typeof fetch;
   const body = JSON.stringify({ store_id: 777 });
   const responses = [
-    await worker.fetch(cb(), env, { fetch: okFetch, store }),
-    await worker.fetch(cb(""), env, { fetch: okFetch, store }),
-    await worker.fetch(cb(), env, { fetch: bad, store }),
+    await worker.fetch(await cb(), env, { fetch: okFetch, store }),
+    await worker.fetch(await cb(""), env, { fetch: okFetch, store }),
+    await worker.fetch(await cb(), env, { fetch: bad, store }),
     await worker.fetch(await hook("/webhooks/tiendanube/store-redact", body, "0".repeat(64)), env, { store }),
     await worker.fetch(await hook("/webhooks/tiendanube/store-redact", body), env, { store }),
     await worker.fetch(await hook("/webhooks/tiendanube/customers-redact", body), env, { store }),
