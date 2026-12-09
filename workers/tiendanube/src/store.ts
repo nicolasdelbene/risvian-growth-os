@@ -1,5 +1,6 @@
 export interface TokenStore {
-  save(storeId: string, token: string): Promise<void>;
+  /** `brandId` es obligatorio en el almacén de Supabase (la tabla se indexa por marca); la memoria lo ignora. */
+  save(storeId: string, token: string, brandId?: string): Promise<void>;
   get(storeId: string): Promise<string | null>;
   remove(storeId: string): Promise<void>;
 }

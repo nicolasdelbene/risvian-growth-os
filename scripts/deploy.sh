@@ -2,7 +2,7 @@
 # Uso: scripts/deploy.sh <api|daily|tiendanube|meta|web|all> [--dry-run]
 # Con --dry-run imprime el plan y no llama a wrangler ni a npm. Requiere `wrangler` en el PATH.
 # Variables no secretas obligatorias, por pieza (los secretos van con `wrangler secret put`, ver docs/deploy.md):
-#   api: SUPABASE_URL · daily: SUPABASE_URL (EMAIL_FROM opcional) · meta: META_APP_ID y SUPABASE_URL
+#   api: SUPABASE_URL · daily: SUPABASE_URL (EMAIL_FROM opcional) · tiendanube: SUPABASE_URL · meta: META_APP_ID y SUPABASE_URL
 #   web: VITE_API_URL (URL pública del API; sin ella el panel saldría con datos de ejemplo)
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -17,7 +17,7 @@ esac
 
 required() {
   case "$1" in
-    api|daily) echo SUPABASE_URL ;;
+    api|daily|tiendanube) echo SUPABASE_URL ;;
     meta) echo META_APP_ID SUPABASE_URL ;;
     web) echo VITE_API_URL ;;
   esac

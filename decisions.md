@@ -487,3 +487,15 @@
 **Qué se decide**: en modo API los períodos terminan en el día UTC−3 del reloj inyectado (por defecto `new Date()`); el fixture sigue con `TODAY` fijo. El contador de pendientes solo existe con el fixture. `.gitignore` ignora `/data/` y no `data/`.
 **Por qué**: las acciones del API son de ejemplo y un número sobre ellas es una cifra falsa; `data/` sin barra inicial ignoraba también `web/src/data/`.
 **La invalidaría**: que el API devuelva acciones reales, o que haya marcas fuera de UTC−3.
+
+## 2026-12-09 · [tiendanube] El callback exige `state` firmado y los tests existentes lo llevan
+
+**Qué se decide**: `GET /oauth/tiendanube/callback` responde 400 sin `state` válido (HMAC con `TN_CLIENT_SECRET`, vence a los 10 minutos, lleva el `brand_id`). Los tests `C4`, `C5` y `C8` de `worker.test.ts` mandan un `state` válido; sus nombres y cantidad no cambian. `TokenStore.save` recibe `brandId` como tercer parámetro opcional.
+**Por qué**: `brand_credentials` se indexa por marca y sin `state` el callback no sabe a qué marca guardar el token; un código canjeado para una marca no pedida sería un token huérfano o mal asignado.
+**La invalidaría**: que Tiendanube deje de devolver el `state` en el callback.
+
+## 2026-12-09 · [tiendanube] Un fallo de la base en `store-redact` responde 500 genérico
+
+**Qué se decide**: si el borrado en `brand_credentials` falla, `store-redact` responde 500 sin detalle; un borrado de una tienda que no está responde 200.
+**Por qué**: con 200 Tiendanube no reintentaría y el token quedaría guardado tras un pedido de borrado; el 200 idempotente hace que el orden de llegada de los eventos no importe.
+**La invalidaría**: que Tiendanube trate un 5xx como baja definitiva del webhook.
